@@ -6,7 +6,8 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let overlay = LiveNotchOverlayController()
     private let parakeet = ParakeetService()
-    private lazy var engine = DictationEngine(overlay: overlay, parakeet: parakeet)
+    private let memoryStore = AdaptiveMemoryStore()
+    private lazy var engine = DictationEngine(overlay: overlay, parakeet: parakeet, memoryStore: memoryStore)
     private let hotkeys = GlobalHotkeyMonitor()
     private let history = HistoryStore()
     private let permissions = PermissionsModel()
@@ -40,8 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         setUpStatusItem()
         applySettings()
-        if SmartWisprSettings.load().engine == .parakeetV3 {
-            parakeet.prepareIfCached()
+        let initialEngine = SmartWisprSettings.load().engine
+        if initialEngine.isParakeet {
+            parakeet.prepareIfCached(for: initialEngine)
         }
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applySettings() }
@@ -109,8 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let wpm = history.averageWPM() { stats.append("\(wpm) wpm") }
         let streak = history.streakDays()
         if streak > 0 { stats.append(streak == 1 ? "1-day streak" : "\(streak)-day streak") }
-        if SmartWisprSettings.load().engine == .parakeetV3, parakeet.isReady {
-            stats.append(parakeet.lastLatencyMs.map { "Parakeet · \($0) ms" } ?? "Parakeet ready")
+        let selected = SmartWisprSettings.load().engine
+        if selected.isParakeet, parakeet.isReady(for: selected) {
+            stats.append(parakeet.lastLatencyMs.map { "\(selected.shortTitle) · \($0) ms" } ?? "\(selected.shortTitle) ready")
         }
         if !stats.isEmpty {
             let line = NSMenuItem(title: stats.joined(separator: " · "), action: nil, keyEquivalent: "")
@@ -185,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showSettings() {
         if settingsWindow == nil {
-            let view = SettingsView(permissions: permissions, parakeet: parakeet) { [weak self] in
+            let view = SettingsView(permissions: permissions, parakeet: parakeet, memoryStore: memoryStore) { [weak self] in
                 guard let self else { return }
                 self.history.clear()
                 self.overlay.state.wordsToday = 0

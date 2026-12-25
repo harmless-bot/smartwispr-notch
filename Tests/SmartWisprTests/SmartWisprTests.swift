@@ -45,6 +45,28 @@ final class TranscriptProcessorTests: XCTestCase {
         XCTAssertFalse(process("I will send it tomorrow").sendReturn)
     }
 
+    func testEnterVoiceCommandVariants() {
+        let trailing = process("ship the build enter")
+        XCTAssertEqual(trailing.text, "Ship the build")
+        XCTAssertTrue(trailing.sendReturn)
+
+        let punctuated = process("looks good, enter.")
+        XCTAssertEqual(punctuated.text, "Looks good")
+        XCTAssertTrue(punctuated.sendReturn)
+
+        let hitEnter = process("open settings press enter")
+        XCTAssertEqual(hitEnter.text, "Open settings")
+        XCTAssertTrue(hitEnter.sendReturn)
+
+        let standalone = process("enter")
+        XCTAssertEqual(standalone.text, "")
+        XCTAssertTrue(standalone.sendReturn)
+
+        let midSentence = process("I will enter the room")
+        XCTAssertEqual(midSentence.text, "I will enter the room")
+        XCTAssertFalse(midSentence.sendReturn)
+    }
+
     func testEmptyInputStaysEmpty() {
         XCTAssertEqual(process("   ").text, "")
         XCTAssertEqual(process("um uh").text, "")
@@ -120,9 +142,14 @@ final class SettingsTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var settings = SmartWisprSettings.defaults
-        settings.engine = .parakeetV3
-        settings.save(to: defaults)
-        XCTAssertEqual(SmartWisprSettings.load(from: defaults).engine, .parakeetV3)
+        for choice in SpeechEngine.allCases {
+            settings.engine = choice
+            settings.save(to: defaults)
+            XCTAssertEqual(SmartWisprSettings.load(from: defaults).engine, choice)
+        }
+        XCTAssertTrue(SpeechEngine.phonon2.isEnglishOnly)
+        XCTAssertTrue(SpeechEngine.bark3Clean.isEnglishOnly)
+        XCTAssertFalse(SpeechEngine.parakeetUltra.isEnglishOnly)
         defaults.set("nonexistent-engine", forKey: SettingsKey.engine)
         XCTAssertEqual(SmartWisprSettings.load(from: defaults).engine, .apple)
     }
@@ -186,5 +213,49 @@ final class HistoryStoreTests: XCTestCase {
         store.add(DictationRecord(date: Date(timeIntervalSinceNow: -3 * 86_400), text: "old words here", rawText: "", duration: 1, app: "Notes"))
         store.add(DictationRecord(text: "new", rawText: "", duration: 1, app: "Notes"))
         XCTAssertEqual(store.wordsToday(), 1)
+    }
+}
+
+final class AdaptiveMemoryTests: XCTestCase {
+    private var url: URL!
+
+    override func setUp() {
+        url = FileManager.default.temporaryDirectory.appendingPathComponent("smartwispr-mem-\(UUID().uuidString)/memory.json")
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    func testExtractsTargetedCorrectionsAndIgnoresNoise() {
+        let pair = AdaptiveMemory.extractCorrection(pasted: "I love using Paris Kite daily", edited: "I love using Parakeet daily")
+        XCTAssertEqual(pair?.spoken, "Paris Kite")
+        XCTAssertEqual(pair?.written, "Parakeet")
+        XCTAssertNil(AdaptiveMemory.extractCorrection(pasted: "hello world", edited: "hello world"))
+        XCTAssertNil(AdaptiveMemory.extractCorrection(pasted: "one two three four", edited: "completely different long rewrite text here"))
+    }
+
+    func testStorePromotesAfterThresholdAndPersists() {
+        let store = AdaptiveMemoryStore(fileURL: url)
+        let first = store.record(spoken: "paris kite", written: "Parakeet")
+        XCTAssertFalse(first.newlyPromoted)
+        XCTAssertTrue(store.promotedReplacements.isEmpty)
+
+        let second = store.record(spoken: "Paris Kite", written: "Parakeet")
+        XCTAssertTrue(second.newlyPromoted)
+        XCTAssertEqual(second.entry.hits, 2)
+
+        let reloaded = AdaptiveMemoryStore(fileURL: url)
+        XCTAssertEqual(reloaded.promotedReplacements.count, 1)
+        XCTAssertEqual(reloaded.promotedReplacements.first?.written, "Parakeet")
+    }
+
+    func testAppStyleProfileDetection() {
+        XCTAssertEqual(AppStyleProfile.detect(bundleID: "com.tinyspeck.slackmacgap"), .casual)
+        XCTAssertEqual(AppStyleProfile.casual.effectiveCleanup(from: .smart), .light)
+        XCTAssertEqual(AppStyleProfile.detect(bundleID: "com.apple.Terminal"), .code)
+        XCTAssertEqual(AppStyleProfile.code.effectiveCleanup(from: .smart), .off)
+        XCTAssertEqual(AppStyleProfile.detect(bundleID: "com.apple.Notes"), .standard)
+        XCTAssertEqual(AppStyleProfile.standard.effectiveCleanup(from: .smart), .smart)
     }
 }

@@ -24,9 +24,19 @@ enum Paste {
         let source = CGEventSource(stateID: .combinedSessionState)
         post(key: CGKeyCode(kVK_ANSI_V), flags: .maskCommand, source: source)
         if pressReturn {
-            usleep(45_000)
+            // Give Electron/web inputs time to commit the pasted text before Return submits it.
+            usleep(75_000)
             post(key: CGKeyCode(kVK_Return), flags: [], source: source)
         }
+        return true
+    }
+
+    /// Presses Return in the frontmost app (for standalone "enter" / "send it" commands).
+    @discardableResult
+    static func pressReturn() -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let source = CGEventSource(stateID: .combinedSessionState)
+        post(key: CGKeyCode(kVK_Return), flags: [], source: source)
         return true
     }
 

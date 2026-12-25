@@ -54,7 +54,7 @@ public enum TranscriptProcessor {
         var sendReturn = false
 
         if voiceCommands, !text.isEmpty {
-            if let range = text.range(of: #"(?:[,\s]+|^)send it[.!?]*$"#, options: [.regularExpression, .caseInsensitive]) {
+            if let range = text.range(of: #"(?:[,\s]+|^)(?:send it|hit enter|press enter|enter)[.!?]*$"#, options: [.regularExpression, .caseInsensitive]) {
                 sendReturn = true
                 text.removeSubrange(range)
             }

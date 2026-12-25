@@ -1,4 +1,5 @@
 import AppKit
+import SmartWisprCore
 import SwiftUI
 
 /// Renders the notch or Settings to a PNG for design checks (`--snapshot`).
@@ -8,7 +9,7 @@ enum Snapshot {
         let view: AnyView
         let size: CGSize
         if name == "settings" {
-            return renderAppKit(SettingsView(permissions: PermissionsModel(), parakeet: ParakeetService(), onClearHistory: {}), to: url)
+            return renderAppKit(SettingsView(permissions: PermissionsModel(), parakeet: ParakeetService(), memoryStore: AdaptiveMemoryStore(), onClearHistory: {}), to: url)
         } else {
             let state = LiveNotchState()
             state.notchWidth = 186

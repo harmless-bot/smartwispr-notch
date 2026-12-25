@@ -97,15 +97,38 @@ final class DictationEngine {
     private let queue = DispatchQueue(label: "app.smartwispr.engine")
     private let overlay: LiveNotchOverlayController
     private let parakeet: ParakeetService
+    private let memoryStore: AdaptiveMemoryStore
+    private let correctionWatcher = CorrectionWatcher()
 
     /// Called on the main queue after each finished dictation that produced text.
     var onFinished: ((DictationRecord) -> Void)?
     /// Called on the main queue when listening starts or stops.
     var onActiveChange: ((Bool) -> Void)?
 
-    init(overlay: LiveNotchOverlayController, parakeet: ParakeetService) {
+    init(overlay: LiveNotchOverlayController, parakeet: ParakeetService, memoryStore: AdaptiveMemoryStore) {
         self.overlay = overlay
         self.parakeet = parakeet
+        self.memoryStore = memoryStore
+        self.correctionWatcher.onCorrection = { [weak self] spoken, written in
+            guard let self else { return }
+            let result = self.memoryStore.record(spoken: spoken, written: written)
+            NSLog("SmartWispr: learned edit '\(spoken)' -> '\(written)' (hits=\(result.entry.hits), promoted=\(result.entry.isPromoted))")
+            if result.newlyPromoted {
+                let merged = self.mergedReplacements(for: SmartWisprSettings.load())
+                Task { @MainActor in
+                    await self.parakeet.syncVocabulary(from: merged)
+                }
+            }
+        }
+    }
+
+    private func mergedReplacements(for settings: SmartWisprSettings) -> [Replacement] {
+        var combined = settings.replacements
+        var existing = Set(combined.map { $0.spoken.lowercased() })
+        for item in memoryStore.promotedReplacements where existing.insert(item.spoken.lowercased()).inserted {
+            combined.append(item)
+        }
+        return combined
     }
 
     var active: Bool { queue.sync { isListening || isStopping } }
@@ -116,15 +139,19 @@ final class DictationEngine {
             self.isHandsFree = handsFree
             self.settings = SmartWisprSettings.load()
 
-            // Decide backend WITHOUT blocking: Parakeet only when ready AND locale supported.
+            // Decide backend WITHOUT blocking: Neural Engine model only when ready AND locale supported.
+            let selectedEngine = self.settings.engine
             let locale = self.settings.language
-            let wantsParakeet = self.settings.engine == .parakeetV3 && ParakeetService.supports(locale: locale)
+            let wantsParakeet = ParakeetService.supports(engine: selectedEngine, locale: locale)
             if wantsParakeet {
+                let vocab = self.mergedReplacements(for: self.settings)
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    let ready = self.parakeet.isReady
-                    if !ready {
-                        self.parakeet.prepareIfCached()
+                    let ready = self.parakeet.isReady(for: selectedEngine)
+                    if ready {
+                        await self.parakeet.syncVocabulary(from: vocab)
+                    } else {
+                        self.parakeet.prepareIfCached(for: selectedEngine)
                     }
                     self.queue.async {
                         if ready {
@@ -435,7 +462,8 @@ final class DictationEngine {
                         do {
                             let result = try await self.parakeet.transcribe(samples: samples, locale: locale)
                             decodedText = result.text
-                            NSLog("SmartWispr: Parakeet v3 transcribed \(samples.count / 16000)s in \(result.latencyMs) ms")
+                            let label = self.parakeet.activeEngine?.shortTitle ?? "Parakeet"
+                            NSLog("SmartWispr: \(label) transcribed \(samples.count / 16000)s in \(result.latencyMs) ms")
                         } catch {
                             decodedText = ""
                         }
@@ -486,17 +514,33 @@ final class DictationEngine {
             return
         }
 
-        let processed = TranscriptProcessor.process(raw, cleanup: settings.cleanup, voiceCommands: settings.voiceCommands,
-                                                    replacements: settings.replacements)
-        guard !processed.text.isEmpty else {
-            DispatchQueue.main.async { self.overlay.hideNow() }
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let effectiveCleanup = settings.perAppStyle
+            ? AppStyleProfile.detect(bundleID: frontApp?.bundleIdentifier).effectiveCleanup(from: settings.cleanup)
+            : settings.cleanup
+        let processed = TranscriptProcessor.process(raw, cleanup: effectiveCleanup, voiceCommands: settings.voiceCommands,
+                                                    replacements: mergedReplacements(for: settings))
+        let app = frontApp?.localizedName ?? Paste.frontmostAppName()
+        let sounds = settings.soundCues
+
+        if processed.text.isEmpty {
+            if processed.sendReturn, settings.autoPaste, Paste.pressReturn() {
+                DispatchQueue.main.async {
+                    if sounds { Sound.play(.done) }
+                    self.overlay.showPasted(text: "", words: 0, app: app, sendReturn: true)
+                }
+            } else {
+                DispatchQueue.main.async { self.overlay.hideNow() }
+            }
             return
         }
 
-        let app = Paste.frontmostAppName()
         let pasted: Bool
         if settings.autoPaste {
             pasted = Paste.paste(processed.text, pressReturn: processed.sendReturn)
+            if pasted && settings.learnCorrections && !processed.sendReturn, let pid = frontApp?.processIdentifier {
+                correctionWatcher.watch(pastedText: processed.text, targetPID: pid)
+            }
         } else {
             Paste.copy(processed.text)
             pasted = false
@@ -504,7 +548,6 @@ final class DictationEngine {
 
         let record = DictationRecord(text: processed.text, rawText: raw, duration: (elapsed * 10).rounded() / 10, app: app)
         let words = processed.wordCount
-        let sounds = settings.soundCues
         DispatchQueue.main.async {
             if sounds { Sound.play(.done) }
             if pasted {

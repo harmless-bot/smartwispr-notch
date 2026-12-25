@@ -36,8 +36,10 @@ Recognition runs entirely on your Mac.
 | 🎙️ **Hold to talk** | Hold <kbd>⌥ Space</kbd> anywhere, release to paste. |
 | 🙌 **Hands-free** | Double-tap <kbd>fn</kbd> (or click the notch) to start; double-tap again or click **Done** to finish. <kbd>Esc</kbd> cancels. |
 | 🤫 **Auto-stop on silence** | Hands-free dictation finishes on its own after 2, 4 or 8 seconds of quiet. |
-| 📖 **Custom words** | Teach it names it gets wrong (“smart whisper” → *SmartWispr*) or shortcuts (“my email” → *you@example.com*). |
-| 🗣️ **Voice commands** | “comma”, “period”, “question mark”, “new line”, “new paragraph”, “scratch that” (drops the sentence), “send it” (pastes, then presses Return). |
+| 📖 **Custom words & hotword boosting** | Teach it names (“smart whisper” → *SmartWispr*). Entries also feed straight into Parakeet's decode-time vocabulary biasing. |
+| 🧠 **On-device self-learning** | Watches the focused field briefly after paste (opt-out in Settings); repeated fixes auto-promote into replacements and decoder hotwords. |
+| 🎯 **Per-app style** | Skips auto-periods in chat apps (Slack, Discord, WhatsApp) and preserves raw casing in terminals and IDEs. |
+| 🗣️ **Voice commands** | “comma”, “period”, “question mark”, “new line”, “new paragraph”, “scratch that” (drops the sentence), “enter” / “send it” (pastes, then presses Return). |
 | ✨ **Cleanup** | *Light* removes “um”, “uh” and “you know” and fixes spacing and capitals. *Smart* also ends sentences with a period. |
 | 📊 **Stats** | Words today, speaking speed (wpm) and your daily streak, in the menu bar. |
 | 🔁 **Paste last dictation** | Missed the field? Paste it again from the menu, or click any recent dictation to copy it. |
@@ -48,10 +50,20 @@ Recognition runs entirely on your Mac.
 
 ### Speech Engines
 
-| Engine | Best For | Disk | Latency | Fallback |
+All downloaded models run on the Apple Neural Engine, keep only one model loaded in memory (~100 MB app footprint), and can be downloaded, switched, or deleted straight from **Settings → Speech Model**:
+
+| Engine | Best For | Disk | Min macOS | Languages |
 | --- | --- | --- | --- | --- |
-| **Apple On-Device** *(default)* | Zero download, Hindi & Japanese | `0 MB` | Fast streaming | Built into macOS |
-| **NVIDIA Parakeet v3** *(optional)* | Daily English & 25 European languages | `~461 MB` | Lowest (~100–250 ms ANE) | Auto-routes to Apple if not ready or unsupported locale |
+| **Apple On-Device** *(default)* | Zero download, Hindi & Japanese | `0 MB` | 14+ | Broad system locales |
+| **NVIDIA Parakeet v3** | Daily English & European dictation | `~460 MB` | 14+ | EN + 25 European |
+| **NVIDIA Parakeet Ultra** | Highest accuracy across all 25 languages | `~630 MB` | 14+ | EN + 25 European |
+| **Parakeet Redux** | Smallest downloadable footprint | `~220 MB` | 15+ | EN + 25 European |
+| **Phonon-2** | Fastest short-clip ANE encoder ladder (`~6 ms`) | `~360 MB` | 15+ | English only |
+| **Phonon-2.5** | Compact fast multilingual model | `~360 MB` | 15+ | EN + 25 European |
+| **Bark 3.0 Clean** | Auto-drops fillers & false starts in-model | `~440 MB` | 15+ | English only |
+| **Bark 3.0 Verbatim** | Preserves fillers & pauses faithfully | `~430 MB` | 15+ | English only |
+
+If a selected model is still downloading, requires macOS 15+, or doesn't cover your chosen language, dictation routes instantly to **Apple On-Device** without blocking.
 
 ### Every state, at a glance
 

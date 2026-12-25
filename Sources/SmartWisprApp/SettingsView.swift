@@ -15,35 +15,53 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.keepNotchVisible) private var keepNotchVisible = SmartWisprSettings.defaults.keepNotchVisible
     @AppStorage(SettingsKey.soundCues) private var soundCues = SmartWisprSettings.defaults.soundCues
     @AppStorage(SettingsKey.silenceTimeout) private var silenceTimeout = SmartWisprSettings.defaults.silenceTimeout
+    @AppStorage(SettingsKey.perAppStyle) private var perAppStyle = SmartWisprSettings.defaults.perAppStyle
+    @AppStorage(SettingsKey.learnCorrections) private var learnCorrections = SmartWisprSettings.defaults.learnCorrections
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var confirmDeleteAll = false
+    @State private var learnedCount = 0
 
     @ObservedObject var permissions: PermissionsModel
     @ObservedObject var parakeet: ParakeetService
+    let memoryStore: AdaptiveMemoryStore
     var onClearHistory: () -> Void
+
+    private var selectedEngine: SpeechEngine {
+        SpeechEngine(rawValue: engine) ?? .apple
+    }
 
     var body: some View {
         Form {
             Section {
                 Picker("Engine", selection: $engine) {
                     ForEach(SpeechEngine.allCases, id: \.rawValue) { choice in
-                        Text(choice.title).tag(choice.rawValue)
+                        Text(choice.title)
+                            .tag(choice.rawValue)
                     }
                 }
                 .onChange(of: engine) { _, value in
-                    if value == SpeechEngine.parakeetV3.rawValue {
-                        parakeet.prepareIfCached()
+                    if let selected = SpeechEngine(rawValue: value) {
+                        parakeet.prepareIfCached(for: selected)
                     }
                 }
 
-                if engine == SpeechEngine.parakeetV3.rawValue {
-                    ParakeetStatusRow(parakeet: parakeet)
+                if selectedEngine.isParakeet {
+                    ParakeetStatusRow(engine: selectedEngine, parakeet: parakeet)
+                }
+
+                if !parakeet.installedEngines.isEmpty {
+                    InstalledModelsSection(
+                        selectedEngineRaw: $engine,
+                        parakeet: parakeet,
+                        confirmDeleteAll: $confirmDeleteAll
+                    )
                 }
             } header: {
                 Text("Speech Model")
             } footer: {
-                Text(engine == SpeechEngine.parakeetV3.rawValue
-                     ? "Runs on the Apple Neural Engine (~460 MB on disk, English + 25 European languages). Falls back instantly to Apple on-device while downloading or for Hindi/Japanese — never blocks dictation."
-                     : "Built into macOS with zero download. Switch to NVIDIA Parakeet v3 for much faster accuracy on English.")
+                Text(selectedEngine.summary + (selectedEngine.isParakeet
+                     ? " Falls back instantly to Apple On-Device while downloading or if your chosen language isn't covered."
+                     : ""))
                     .foregroundStyle(.secondary)
             }
 
@@ -63,6 +81,8 @@ struct SettingsView: View {
                     }
                 }
                 Toggle("Voice commands", isOn: $voiceCommands)
+                Toggle("Adapt style per app", isOn: $perAppStyle)
+                Toggle("Learn from my edits (on-device)", isOn: $learnCorrections)
                 Toggle("Sound cues", isOn: $soundCues)
                 Picker("Hands-free stops after silence", selection: $silenceTimeout) {
                     ForEach(SmartWisprSettings.silenceTimeouts, id: \.self) { seconds in
@@ -77,7 +97,7 @@ struct SettingsView: View {
             } header: {
                 Text("Dictation")
             } footer: {
-                Text("Light cleanup removes “um” and “uh” and fixes spacing; Smart also ends sentences with a period. Voice commands: “comma”, “period”, “new line”, “new paragraph”, “scratch that”, “send it”.")
+                Text("Light cleanup removes “um” and “uh” and fixes spacing; Smart also ends sentences with a period. Voice commands: “comma”, “period”, “new line”, “new paragraph”, “scratch that”, “enter” / “send it”.")
                     .foregroundStyle(.secondary)
             }
 
@@ -93,10 +113,17 @@ struct SettingsView: View {
 
             Section {
                 CustomWordsEditor()
+                if learnedCount > 0 {
+                    LabeledContent("Auto-learned corrections", value: "\(learnedCount)")
+                    Button("Clear Learned Corrections", role: .destructive) {
+                        memoryStore.clear()
+                        learnedCount = 0
+                    }
+                }
             } header: {
                 Text("Custom words")
             } footer: {
-                Text("When SmartWispr hears the phrase on the left, it types the text on the right. Use it for names it misspells, or shortcuts like “my email”.")
+                Text("Custom words and repeated corrections boost Parakeet's decoder directly and replace heard → typed text locally.")
                     .foregroundStyle(.secondary)
             }
 
@@ -139,30 +166,46 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .tint(.smartViolet)
-        .frame(width: 480, height: 760)
-        .onAppear { permissions.refresh(); parakeet.refreshStatus() }
+        .frame(width: 480, height: 800)
+        .onAppear {
+            permissions.refresh()
+            parakeet.refreshStatus(for: selectedEngine)
+            learnedCount = memoryStore.items.count
+        }
+        .alert("Delete all downloaded models?", isPresented: $confirmDeleteAll) {
+            Button("Delete All", role: .destructive) {
+                parakeet.deleteAllModels()
+                if selectedEngine.isParakeet {
+                    engine = SpeechEngine.apple.rawValue
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This frees \(formatBytes(parakeet.totalDiskBytes)) and switches back to Apple On-Device. You can re-download any model later.")
+        }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in permissions.refresh() }
     }
 }
 
 private struct ParakeetStatusRow: View {
+    let engine: SpeechEngine
     @ObservedObject var parakeet: ParakeetService
 
     var body: some View {
         switch parakeet.status {
-        case .ready:
-            LabeledContent("Parakeet v3") {
+        case .ready(let loaded) where loaded == engine:
+            LabeledContent(engine.shortTitle) {
                 HStack(spacing: 8) {
                     Label(parakeet.lastLatencyMs.map { "Ready · \($0) ms" } ?? "Ready on Neural Engine", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                     Button("Remove", role: .destructive) {
-                        parakeet.deleteModel()
+                        parakeet.deleteModel(for: engine)
                     }
                     .controlSize(.small)
                 }
             }
         case .loading:
-            LabeledContent("Parakeet v3") {
+            LabeledContent(engine.shortTitle) {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text("Warming up…").foregroundStyle(.secondary)
@@ -176,26 +219,101 @@ private struct ParakeetStatusRow: View {
                     Text("\(Int((fraction * 100).rounded()))%")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
+                    Button("Cancel") { parakeet.cancelLoadOrDownload() }
+                        .controlSize(.small)
                 }
                 ProgressView(value: fraction)
             }
         case .failed(let message):
             VStack(alignment: .leading, spacing: 6) {
                 Text(message).font(.caption).foregroundStyle(.orange).lineLimit(2)
-                Button("Retry Download") { parakeet.downloadAndPrepare() }
+                HStack(spacing: 8) {
+                    Button("Retry Download") { parakeet.downloadAndPrepare(for: engine) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    if parakeet.installedSizes[engine] != nil {
+                        Button("Delete", role: .destructive) { parakeet.deleteModel(for: engine) }
+                            .controlSize(.small)
+                    }
+                }
+            }
+        default:
+            let onDisk = ParakeetService.isModelOnDisk(for: engine)
+            let supported = ParakeetService.isSupportedOnCurrentOS(engine)
+            LabeledContent(engine.shortTitle) {
+                HStack(spacing: 8) {
+                    Button(onDisk ? "Load & Warm Up" : "Download (\(engine.sizeLabel))") {
+                        parakeet.downloadAndPrepare(for: engine)
+                    }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-            }
-        case .notDownloaded:
-            LabeledContent("Parakeet v3") {
-                Button(ParakeetService.isModelOnDisk ? "Load & Warm Up" : "Download (~460 MB)") {
-                    parakeet.downloadAndPrepare()
+                    .disabled(!supported)
+                    if parakeet.installedSizes[engine] != nil {
+                        Button("Delete", role: .destructive) {
+                            parakeet.deleteModel(for: engine)
+                        }
+                        .controlSize(.small)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
             }
         }
     }
+}
+
+private struct InstalledModelsSection: View {
+    @Binding var selectedEngineRaw: String
+    @ObservedObject var parakeet: ParakeetService
+    @Binding var confirmDeleteAll: Bool
+
+    var body: some View {
+        DisclosureGroup("Installed Models (\(formatBytes(parakeet.totalDiskBytes)))") {
+            ForEach(parakeet.installedEngines, id: \.rawValue) { item in
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.shortTitle).font(.subheadline)
+                        Text(formatBytes(parakeet.installedSizes[item] ?? 0))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if selectedEngineRaw == item.rawValue && parakeet.isReady(for: item) {
+                        Text("Active")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.green)
+                    } else {
+                        Button("Use") {
+                            selectedEngineRaw = item.rawValue
+                            parakeet.prepareIfCached(for: item)
+                        }
+                        .controlSize(.small)
+                    }
+                    Button {
+                        parakeet.deleteModel(for: item)
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.red)
+                    .help("Delete \(item.shortTitle)")
+                }
+                .padding(.vertical, 2)
+            }
+            if parakeet.installedEngines.count >= 2 {
+                HStack {
+                    Spacer()
+                    Button("Delete All Models…", role: .destructive) {
+                        confirmDeleteAll = true
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+}
+
+private func formatBytes(_ bytes: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
 
 private struct PermissionRow: View {
