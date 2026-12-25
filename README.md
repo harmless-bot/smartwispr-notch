@@ -22,8 +22,8 @@ Recognition runs entirely on your Mac.
 
 - **It's always there, never in the way.** A tiny resting notch sits beside the camera. Point at it to see today's word count; click it to start talking.
 - **You see what it hears.** Words stream into the notch as you speak. The last few stay dimmed until the recognizer is sure of them.
-- **Private by design.** Choose between Apple's built-in on-device engine (`0 MB`) or **NVIDIA Parakeet v3** running locally on the Apple Neural Engine. No accounts, servers, or analytics — audio never leaves your Mac.
-- **Native and light.** Pure Swift and SwiftUI, no Electron. The idle notch doesn't animate, and with Parakeet v3 loaded on the Neural Engine the app footprint stays around ~100 MB.
+- **Private by design.** Choose between Apple's built-in on-device engine (`0 MB`) or 7 optional Neural Engine models (including **NVIDIA Parakeet v3**, **Parakeet Ultra**, **Phonon**, and **Bark**) running locally on your Mac. No accounts, servers, or analytics — if Apple's on-device model isn't installed for a language, dictation refuses instead of sending audio to Apple's servers.
+- **Native and light.** Pure Swift and SwiftUI, no Electron. The idle notch doesn't animate, and with a single Neural Engine model loaded the app footprint stays around ~100 MB.
 
 <div align="center">
 <img src="docs/notch-closeup.gif" width="800" alt="Close-up of the notch while dictating: glowing microphone, gradient waveform, and a turning rim of light">
@@ -45,8 +45,8 @@ Recognition runs entirely on your Mac.
 | **Paste last dictation** | Missed the field? Paste it again from the menu, or click any recent dictation to copy it. |
 | **Sound cues** | Soft system sounds when listening starts and when text lands. |
 | **Open at login** | One switch in Settings. |
-| **Switchable speech engines** | Toggle between **Apple On-Device** (`0 MB`) and **NVIDIA Parakeet v3** (Neural Engine, ~461 MB on disk, lowest latency) in Settings — never blocks dictation while downloading or for non-European locales. |
-| **Languages** | English (US, UK, India), Hindi, Spanish, French, German, Japanese. |
+| **Switchable speech engines** | Toggle between **Apple On-Device** (`0 MB`) and 7 downloadable Neural Engine models (`~220–630 MB`, 5 requiring macOS 15+) in Settings — never blocks dictation while downloading or for unsupported locales. |
+| **Languages** | English (US, UK, India), Hindi, Spanish, French, German, Japanese. Hindi and Japanese use **Apple On-Device**; Parakeet/Phonon/Bark cover English (and 25 European languages where noted below). |
 
 ### Speech Engines
 
@@ -56,7 +56,7 @@ All downloaded models run on the Apple Neural Engine, keep only one model loaded
 | --- | --- | --- | --- | --- |
 | **Apple On-Device** *(default)* | Zero download, Hindi & Japanese | `0 MB` | 14+ | Broad system locales |
 | **NVIDIA Parakeet v3** | Daily English & European dictation | `~460 MB` | 14+ | EN + 25 European |
-| **NVIDIA Parakeet Ultra** | Highest accuracy across all 25 languages | `~630 MB` | 14+ | EN + 25 European |
+| **NVIDIA Parakeet Ultra** | Highest accuracy across all 24 tested languages | `~630 MB` | 14+ | EN + 25 European |
 | **Parakeet Redux** | Smallest downloadable footprint | `~220 MB` | 15+ | EN + 25 European |
 | **Phonon-2** | Fastest short-clip ANE encoder ladder (`~6 ms`) | `~360 MB` | 15+ | English only |
 | **Phonon-2.5** | Compact fast multilingual model | `~360 MB` | 15+ | EN + 25 European |
@@ -77,6 +77,8 @@ Each change between states is a spring animation. The listening notch glows and 
 
 Grab the latest `SmartWispr-x.y.z.dmg` from [Releases](https://github.com/harmless-bot/smartwispr-notch/releases), open it, and drag **SmartWispr** into **Applications**.
 
+> The `v1.0.0` DMG predates the Neural Engine models, storage manager, expanded voice commands, live highlighting, and adaptive memory on `main`. Build from source below to use the latest features.
+>
 > The build isn't notarized yet. The first time, right-click SmartWispr in Applications and choose **Open**, then confirm.
 
 ### Build from source
@@ -108,9 +110,10 @@ If SmartWispr isn't in the Accessibility list, click **+** under the list, choos
 Open them from the menu bar icon → **Settings…** (<kbd>⌘ ,</kbd>).
 
 - **Speech Model:** switch between *Apple On-Device* and any of the 7 downloadable Neural Engine models (one-click download, pre-warmed on launch, exact disk size, cancel in-flight downloads, delete individual models or delete all)
-- **Dictation:** paste or copy only, cleanup level, voice commands, sound cues, silence auto-stop, language
+- **Dictation:** paste or copy only, cleanup level, voice commands, adapt style per app, learn from my edits (on-device), sound cues, silence auto-stop, language
 - **Notch:** keep the idle notch visible (turn it off to show the notch only while dictating), live waveform
 - **Custom words:** heard → typed pairs
+- **Adaptive memory:** repeated post-paste edits are stored locally in `~/Library/Application Support/SmartWispr/memory.json` (newest 200 only; opt-out via *Learn from my edits*)
 - **History:** keep it on this Mac or not, and clear it. It's stored in `~/Library/Application Support/SmartWispr/history.json`, newest 200 only.
 - **General:** open at login
 
@@ -126,10 +129,13 @@ Open them from the menu bar icon → **Settings…** (<kbd>⌘ ,</kbd>).
                          └──▶ SFSpeechRecognizer (on-device default & instant fallback)
                                    │ on stop
                                    ▼
-                  TranscriptProcessor: voice commands → cleanup → custom words
+                  TranscriptProcessor: voice commands → per-app style → cleanup → custom words
                                    │
                                    ▼
                   Paste (pasteboard + ⌘V) ──▶ your app        HistoryStore ──▶ menu stats
+                                   │
+                                   ▼ (optional, 6 s)
+                  CorrectionWatcher ──▶ AdaptiveMemoryStore ──▶ hotword boosting
 ```
 
 | Target | What's in it |

@@ -113,7 +113,7 @@ final class DictationEngine {
         self.correctionWatcher.onCorrection = { [weak self] spoken, written in
             guard let self else { return }
             let result = self.memoryStore.record(spoken: spoken, written: written)
-            NSLog("SmartWispr: learned edit '\(spoken)' -> '\(written)' (hits=\(result.entry.hits), promoted=\(result.entry.isPromoted))")
+            NSLog("SmartWispr: adaptive memory updated (hits=\(result.entry.hits), promoted=\(result.entry.isPromoted))")
             if result.newlyPromoted {
                 let merged = self.mergedReplacements(for: SmartWisprSettings.load())
                 Task { @MainActor in
@@ -302,11 +302,14 @@ final class DictationEngine {
             return
         }
 
+        guard recognizer.supportsOnDeviceRecognition else {
+            fail("Download the on-device speech model for \(settings.language) in System Settings > Keyboard > Dictation.")
+            return
+        }
+
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
+        request.requiresOnDeviceRecognition = true
         request.addsPunctuation = true
         recognitionRequest = request
 

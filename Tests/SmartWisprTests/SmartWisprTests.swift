@@ -131,9 +131,9 @@ final class ReplacementTests: XCTestCase {
     }
 
     func testProcessorAppliesReplacementsAfterCleanup() {
-        let result = TranscriptProcessor.process("um ping divyanshu period", cleanup: .light, voiceCommands: true,
-                                                 replacements: [Replacement(spoken: "divyanshu", written: "@divyanshu")])
-        XCTAssertEqual(result.text, "Ping @divyanshu.")
+        let result = TranscriptProcessor.process("um ping alex period", cleanup: .light, voiceCommands: true,
+                                                 replacements: [Replacement(spoken: "alex", written: "@alex")])
+        XCTAssertEqual(result.text, "Ping @alex.")
     }
 }
 
