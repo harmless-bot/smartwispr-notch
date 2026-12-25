@@ -17,6 +17,7 @@ enum Snapshot {
             state.bands = [0.35, 0.62, 0.9, 1.0, 0.78, 0.5, 0.3]
             state.duration = 4
             state.wordsToday = 1284
+            state.recent = ["Can we push the design review to Thursday?", "Remind me to send the invoice tomorrow morning.", "Looks great, ship it."]
             state.level = 0.6
             switch name {
             case "idle":
@@ -51,7 +52,7 @@ enum Snapshot {
                     LiveNotchOverlayView(state: state)
                 }
             )
-            size = CGSize(width: 520, height: 160)
+            size = CGSize(width: 520, height: 240)
         }
 
         return write(renderImage(view, size: size), to: url)

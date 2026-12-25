@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var engine = DictationEngine(overlay: overlay, parakeet: parakeet, memoryStore: memoryStore)
     private let hotkeys = GlobalHotkeyMonitor()
     private let history = HistoryStore()
+    private lazy var historyModel = HistoryModel(store: history)
+    private var historyWindow: NSWindow?
     private let permissions = PermissionsModel()
 
     private var statusItem: NSStatusItem!
@@ -21,7 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         overlay.state.onStop = { [weak self] in self?.engine.stop() }
         overlay.state.onCancel = { [weak self] in self?.engine.cancel() }
         overlay.state.onTap = { [weak self] in self?.engine.start(handsFree: true) }
-        overlay.state.wordsToday = history.wordsToday()
+        overlay.state.onRecall = { [weak self] text in self?.pasteText(text) }
+        refreshHistoryViews()
 
         engine.onActiveChange = { [weak self] active in
             self?.isDictating = active
@@ -30,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         engine.onFinished = { [weak self] record in
             guard let self, SmartWisprSettings.load().keepHistory else { return }
             self.history.add(record)
-            self.overlay.state.wordsToday = self.history.wordsToday()
+            self.refreshHistoryViews()
         }
 
         hotkeys.isDictating = { [weak self] in self?.engine.active ?? false }
@@ -38,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.onHoldEnd = { [weak self] in self?.engine.stop() }
         hotkeys.onHandsFreeToggle = { [weak self] in self?.engine.toggleHandsFree() }
         hotkeys.onCancel = { [weak self] in self?.engine.cancel() }
+        hotkeys.onPasteLast = { [weak self] in
+            guard let self, let last = self.history.records.first else { return }
+            self.pasteText(last.text, delay: 0.05)
+        }
 
         setUpStatusItem()
         applySettings()
@@ -55,6 +62,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             permissions.requestMissing()
             if permissions.accessibility != .granted { requestAccessibilityPrompt() }
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AudioSystem.restoreVolume()
+    }
+
+    private func refreshHistoryViews() {
+        overlay.state.wordsToday = history.wordsToday()
+        overlay.state.recent = history.records.prefix(3).map(\.text)
+        historyModel.changed()
+    }
+
+    /// Pastes into the app you're using (the notch and menu never take focus), or copies without Accessibility.
+    private func pasteText(_ text: String, delay: TimeInterval = 0.25) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            let clipboard = SmartWisprSettings.load().restoreClipboard ? ClipboardSnapshot.take() : nil
+            if Paste.paste(text, pressReturn: false) {
+                if let clipboard {
+                    let changeCount = NSPasteboard.general.changeCount
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { clipboard.restore(ifUnchangedSince: changeCount) }
+                }
+                self.overlay.flashPasted(text: text)
+            } else {
+                Paste.copy(text)
+            }
+        }
+    }
+
+    @objc func showHistory() {
+        if historyWindow == nil {
+            let view = HistoryView(model: historyModel) { [weak self] text in
+                // Step out of the way so the paste goes to the app you were in before.
+                NSApp.hide(nil)
+                self?.pasteText(text, delay: 0.4)
+            }
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "SmartWispr History"
+            window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.setContentSize(NSSize(width: 580, height: 560))
+            window.center()
+            historyWindow = window
+        }
+        historyModel.changed()
+        NSApp.activate(ignoringOtherApps: true)
+        historyWindow?.makeKeyAndOrderFront(nil)
     }
 
     private func applySettings() {
@@ -162,6 +215,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+        let historyItem = NSMenuItem(title: "History…", action: #selector(showHistory), keyEquivalent: "y")
+        historyItem.target = self
+        menu.addItem(historyItem)
         let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -175,10 +231,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func pasteLast(_ sender: NSMenuItem) {
         guard let text = sender.representedObject as? String else { return }
-        // Give the menu a moment to close so the paste lands in the app you were using.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            if !Paste.paste(text, pressReturn: false) { Paste.copy(text) }
-        }
+        // pasteText waits a moment, so the menu closes and the paste lands in the app you were using.
+        pasteText(text)
     }
 
     @objc private func copyRecord(_ sender: NSMenuItem) {
@@ -191,7 +245,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let view = SettingsView(permissions: permissions, parakeet: parakeet, memoryStore: memoryStore) { [weak self] in
                 guard let self else { return }
                 self.history.clear()
-                self.overlay.state.wordsToday = 0
+                self.refreshHistoryViews()
+            } onShowHistory: { [weak self] in
+                self?.showHistory()
             }
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "SmartWispr Settings"

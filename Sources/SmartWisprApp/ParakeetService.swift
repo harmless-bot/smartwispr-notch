@@ -231,6 +231,8 @@ final class ParakeetService: ObservableObject {
                         encoderPrecision: .int8
                     )
                 } else {
+                    // A constant, so the progress callback doesn't capture the task's mutable weak `self`.
+                    let service = self
                     models = try await AsrModels.downloadAndLoad(
                         to: dir,
                         version: version,
@@ -245,12 +247,12 @@ final class ParakeetService: ObservableObject {
                             case .compiling(let name):
                                 label = "Optimizing \(name) for Neural Engine…"
                             }
-                            Task { @MainActor [weak self] in
-                                guard let self, self.loadingEngine == engine else { return }
+                            Task { @MainActor in
+                                guard let service, service.loadingEngine == engine else { return }
                                 if case .compiling = progress.phase {
-                                    self.status = .loading
+                                    service.status = .loading
                                 } else {
-                                    self.status = .downloading(fraction: progress.fractionCompleted, label: label)
+                                    service.status = .downloading(fraction: progress.fractionCompleted, label: label)
                                 }
                             }
                         }

@@ -77,6 +77,8 @@ final class GlobalHotkeyMonitor {
     var onHoldEnd: (() -> Void)?
     var onHandsFreeToggle: (() -> Void)?
     var onCancel: (() -> Void)?
+    /// ⌃⌥V pastes the last dictation again.
+    var onPasteLast: (() -> Void)?
     var isDictating: (() -> Bool)?
 
     private(set) var isRunning = false
@@ -129,6 +131,12 @@ final class GlobalHotkeyMonitor {
                 isHoldingOptSpace = false
                 isHandsFreeActive = false
                 onCancel?()
+                return nil
+            }
+
+            // Control + Option + V (keyCode 9) pastes the last dictation again.
+            if keyCode == 9 && flags.contains(.maskControl) && flags.contains(.maskAlternate) && !flags.contains(.maskCommand) {
+                if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { onPasteLast?() }
                 return nil
             }
 

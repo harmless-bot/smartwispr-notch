@@ -42,7 +42,11 @@ Recognition runs entirely on your Mac.
 | **Voice commands** | Live-highlighted command chips inside the notch: **actions** (`enter` / `send it`, `press tab`, `undo`, `select all`, `copy that`, `paste that`, `delete line`), **editing** (`scratch that`, `scratch all`, `cancel`), and **formatting** (`comma`, `period`, `question mark`, `new line`, `new paragraph`, `bullet`, `ellipsis`, `quote … unquote`, `all caps`, `capitalize`, brackets, parens, hyphen, slash, `@`, `#`). |
 | **Cleanup** | *Light* removes “um”, “uh” and “you know” and fixes spacing and capitals. *Smart* also ends sentences with a period. |
 | **Stats** | Words today, speaking speed (wpm) and your daily streak, in the menu bar. |
-| **Paste last dictation** | Missed the field? Paste it again from the menu, or click any recent dictation to copy it. |
+| **Quick recall** *(new)* | Point at the idle notch to see your last three dictations, then click one to paste it again. <kbd>⌃⌥V</kbd> pastes the last one from anywhere. |
+| **History window** *(new)* | Search every saved dictation by text or app, copy it, paste it again, delete it, or export the results as Markdown (<kbd>⌘Y</kbd> from the menu). |
+| **Microphone picker** *(new)* | Dictate with AirPods, a USB mic or the built-in one without changing your system input. If the chosen mic is unplugged, SmartWispr falls back to the default. |
+| **Keeps your clipboard** *(new)* | After pasting, whatever you had copied is put back, unless you copied something new in the meantime. |
+| **Quiets other audio** *(new)* | Music and videos drop to 30% while you talk and come back when you stop. If you change the volume yourself meanwhile, SmartWispr leaves it alone. |
 | **Sound cues** | Soft system sounds when listening starts and when text lands. |
 | **Open at login** | One switch in Settings. |
 | **Switchable speech engines** | Toggle between **Apple On-Device** (`0 MB`) and 7 downloadable Neural Engine models (`~220–630 MB`, 5 requiring macOS 15+) in Settings — never blocks dictation while downloading or for unsupported locales. |
@@ -69,7 +73,13 @@ If a selected model is still downloading, requires macOS 15+, or doesn't cover y
 
 <img src="docs/states.png" alt="Notch states: idle, hover, hands-free listening, polishing, pasted, copied and error">
 
-Each change between states is a spring animation. The listening notch glows and its rim of light brightens with your voice. Polishing sweeps a shimmer across the words. **Pasted** pops in a check and draws it, with a band of light across the notch. Errors give the notch a small shake.
+Each change between states is a spring animation, and the continuous effects only run while something is happening:
+
+- **Listening:** rings ripple out from the microphone with each word. Two soft lights drift behind the transcript like an aurora, the bottom glow and the turning rim brighten with your voice, and the waveform bars move to it.
+- **Polishing:** a cyan spinner turns while a shimmer sweeps across the words.
+- **Pasted:** a check pops in and draws itself, sparks fly out of it, and a band of light crosses the notch.
+- **Hover:** the idle notch opens with dancing bars, and your recent dictations slide in one after another.
+- **Errors:** the notch gives a small shake.
 
 ## Install
 
@@ -77,8 +87,6 @@ Each change between states is a spring animation. The listening notch glows and 
 
 Grab the latest `SmartWispr-x.y.z.dmg` from [Releases](https://github.com/harmless-bot/smartwispr-notch/releases), open it, and drag **SmartWispr** into **Applications**.
 
-> The `v1.0.0` DMG predates the Neural Engine models, storage manager, expanded voice commands, live highlighting, and adaptive memory on `main`. Build from source below to use the latest features.
->
 > The build isn't notarized yet. The first time, right-click SmartWispr in Applications and choose **Open**, then confirm.
 
 ### Build from source
@@ -110,11 +118,11 @@ If SmartWispr isn't in the Accessibility list, click **+** under the list, choos
 Open them from the menu bar icon → **Settings…** (<kbd>⌘ ,</kbd>).
 
 - **Speech Model:** switch between *Apple On-Device* and any of the 7 downloadable Neural Engine models (one-click download, pre-warmed on launch, exact disk size, cancel in-flight downloads, delete individual models or delete all)
-- **Dictation:** paste or copy only, cleanup level, voice commands, adapt style per app, learn from my edits (on-device), sound cues, silence auto-stop, language
+- **Dictation:** microphone, paste or copy only, keep my clipboard, lower other audio, cleanup level, voice commands, adapt style per app, learn from my edits (on-device), sound cues, silence auto-stop, language
 - **Notch:** keep the idle notch visible (turn it off to show the notch only while dictating), live waveform
 - **Custom words:** heard → typed pairs
 - **Adaptive memory:** repeated post-paste edits are stored locally in `~/Library/Application Support/SmartWispr/memory.json` (newest 200 only; opt-out via *Learn from my edits*)
-- **History:** keep it on this Mac or not, and clear it. It's stored in `~/Library/Application Support/SmartWispr/history.json`, newest 200 only.
+- **History:** keep it on this Mac or not, open the searchable History window, and clear it. It's stored in `~/Library/Application Support/SmartWispr/history.json`, newest 200 only.
 - **General:** open at login
 
 ## How it works
@@ -153,7 +161,12 @@ swift build
 
 ## Changelog
 
-### Unreleased (`main`)
+### `v1.1.0` (`2026-12-25`)
+
+- **Five new features:** quick recall from the notch and <kbd>⌃⌥V</kbd>, a searchable History window with Markdown export, a microphone picker, clipboard restore after pasting, and lowering other audio while you dictate.
+- **New animations:** voice ripples around the microphone, a drifting aurora glow, sparks on paste, dancing hover bars and staggered recall rows.
+- Fixed a Swift 6 concurrency warning in the model download progress handler.
+- Added a third-party credits section.
 
 - **Expanded voice commands & live command highlighting** (`2026-12-25` · [`f0f4933`](https://github.com/harmless-bot/smartwispr-notch/commit/f0f4933))
   - Added standalone and trailing voice actions: `press tab` / `next field`, `undo` / `undo that`, `select all`, `copy that`, `paste that`, `delete line` / `clear line`, `scratch all` / `clear all`, and `cancel` / `escape` / `never mind`.
@@ -174,6 +187,12 @@ swift build
 ### `v1.0.0` (`2026-12-25` · [`e1b8a13`](https://github.com/harmless-bot/smartwispr-notch/commit/e1b8a13))
 
 - Initial release of SmartWispr: on-device voice dictation in the Mac notch with `⌥ Space` hold-to-talk, `2× fn` hands-free mode, live streaming transcript, liquid animations, custom word replacements, light/smart cleanup, history & stats, menu bar controls, Settings, and GPL-3.0 licensing.
+
+## Third-party credits
+
+- **[FluidAudio](https://github.com/FluidInference/FluidAudio)** by FluidInference runs the Neural Engine models. It is licensed under Apache-2.0, which can be combined with GPL-3.0.
+- **[NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)** is released by NVIDIA under CC-BY-4.0. The other optional models (Parakeet Ultra and Redux, Phonon, Bark) come from their own authors under their own licenses.
+- Models aren't bundled with SmartWispr. They download from Hugging Face only when you pick one in Settings, and each model's page lists its license.
 
 ## Contributing
 

@@ -151,6 +151,9 @@ final class SettingsTests: XCTestCase {
         settings.keepNotchVisible = false
         settings.soundCues = false
         settings.silenceTimeout = 8
+        settings.inputDeviceUID = "BuiltInMicrophoneDevice"
+        settings.restoreClipboard = false
+        settings.duckAudio = false
         settings.replacements = [Replacement(spoken: "gm", written: "good morning")]
         settings.save(to: defaults)
         XCTAssertEqual(SmartWisprSettings.load(from: defaults), settings)
@@ -233,6 +236,31 @@ final class HistoryStoreTests: XCTestCase {
         store.add(DictationRecord(date: now, text: Array(repeating: "w", count: 10).joined(separator: " "), rawText: "", duration: 5, app: "Notes"))
         XCTAssertEqual(store.averageWPM(now: now), 120)
         XCTAssertEqual(store.streakDays(now: now), 4)
+    }
+
+    func testDeleteSearchAndMarkdown() throws {
+        let store = HistoryStore(fileURL: url)
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-24T09:30:00Z"))
+        store.add(DictationRecord(date: date, text: "Ship the café build", rawText: "", duration: 2, app: "Slack"))
+        store.add(DictationRecord(date: date.addingTimeInterval(60), text: "Lunch at noon\nok", rawText: "", duration: 2, app: "Messages"))
+        XCTAssertEqual(store.search("CAFE ship").map(\.app), ["Slack"])
+        XCTAssertEqual(store.search("messages").count, 1)
+        XCTAssertEqual(store.search("  ").count, 2)
+
+        let markdown = HistoryStore.markdown(store.records, timeZone: TimeZone(identifier: "UTC")!)
+        XCTAssertEqual(markdown, """
+        # SmartWispr dictations
+
+        ## Thursday, 24 December 2026
+
+        - **09:31** · Messages · 4 words  \n  Lunch at noon
+          ok
+        - **09:30** · Slack · 4 words  \n  Ship the café build
+
+        """)
+
+        store.delete(id: store.records[0].id)
+        XCTAssertEqual(HistoryStore(fileURL: url).records.map(\.app), ["Slack"])
     }
 
     func testWordsTodayIgnoresOtherDays() {

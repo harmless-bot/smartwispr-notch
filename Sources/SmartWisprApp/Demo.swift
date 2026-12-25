@@ -17,16 +17,22 @@ final class Demo {
     func run() {
         overlay.tracksMouse = false
         overlay.state.wordsToday = 1284
+        overlay.state.recent = ["Can we push the design review to Thursday?",
+                                "Remind me to send the invoice tomorrow morning.",
+                                "Looks great, ship it."]
         showBackdrop()
         overlay.setKeepVisible(true)
 
         let state = overlay.state
-        at(2.4) { state.isHovering = true }
-        at(4.6) { state.isHovering = false }
-        at(5.6) { self.startListening() }
-        at(11.2) { self.stopListening() }
-        at(12.1) { self.paste() }
-        at(16.0) { NSApp.terminate(nil) }
+        at(2.2) { state.isHovering = true }
+        at(5.0) { state.isHovering = false }
+        at(5.9) { self.startListening() }
+        at(11.5) { self.stopListening() }
+        at(12.4) { self.paste() }
+        at(14.6) { state.recent.insert(self.script, at: 0); state.wordsToday += 13 }
+        at(14.8) { state.isHovering = true }
+        at(17.4) { state.isHovering = false }
+        at(18.6) { NSApp.terminate(nil) }
     }
 
     private func at(_ seconds: Double, _ action: @escaping @MainActor () -> Void) {
@@ -73,7 +79,7 @@ final class Demo {
 
     private func showBackdrop() {
         guard let screen = NSScreen.screens.first(where: { $0.auxiliaryTopLeftArea != nil }) ?? NSScreen.main else { return }
-        let size = NSSize(width: 820, height: 340)
+        let size = NSSize(width: 820, height: 380)
         let window = NSWindow(contentRect: NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
                                                   width: size.width, height: size.height),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -129,7 +135,7 @@ private struct DemoBackdrop: View {
             .frame(width: 470)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white))
             .shadow(color: .black.opacity(0.25), radius: 20, y: 10)
-            .padding(.top, 150)
+            .padding(.top, 200)
             .environment(\.colorScheme, .light)
         }
     }

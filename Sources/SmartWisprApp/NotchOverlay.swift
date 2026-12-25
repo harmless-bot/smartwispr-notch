@@ -30,6 +30,8 @@ final class LiveNotchState: ObservableObject {
     @Published var showWaveform = true
     @Published var isHovering = false
     @Published var wordsToday = 0
+    /// The latest dictations, newest first, for quick recall from the hover view.
+    @Published var recent: [String] = []
     /// Overall microphone level, 0...1, for the glow while listening.
     @Published var level: CGFloat = 0
     @Published var shakeCount: CGFloat = 0
@@ -39,6 +41,7 @@ final class LiveNotchState: ObservableObject {
     var onStop: (() -> Void)?
     var onCancel: (() -> Void)?
     var onTap: (() -> Void)?
+    var onRecall: ((String) -> Void)?
 }
 
 // MARK: - Notch silhouette
@@ -128,7 +131,7 @@ final class LiveNotchOverlayController {
     private func ensurePanel() {
         if panel != nil { return }
         let p = NonActivatingNotchPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 160),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 240),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -179,7 +182,7 @@ final class LiveNotchOverlayController {
         state.hasHardwareNotch = hasNotch
 
         let panelW: CGFloat = 520
-        let panelH: CGFloat = 160
+        let panelH: CGFloat = 240
         let x = screen.frame.midX - panelW / 2
         let y = screen.frame.maxY - panelH - (hasNotch ? 0 : 6)
         panel.setFrame(NSRect(x: x, y: y, width: panelW, height: panelH), display: true)
@@ -300,6 +303,14 @@ final class LiveNotchOverlayController {
         present()
         withAnimation(.linear(duration: 0.5)) { state.shakeCount += 1 }
         scheduleHide(after: 3.2)
+    }
+
+    /// Briefly shows "Pasted" for a paste that didn't come from dictation (quick recall, ⌃⌥V).
+    func flashPasted(text: String) {
+        guard state.phase == .idle || state.phase == .hidden else { return }
+        if state.phase == .hidden { present() }
+        let words = text.split(whereSeparator: \.isWhitespace).count
+        showPasted(text: text, words: words, app: "", sendReturn: false)
     }
 
     private func scheduleHide(after delay: TimeInterval) {

@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app_path="${1:-$ROOT_DIR/.build/release/SmartWispr.app}"
-out_dmg="${2:-$ROOT_DIR/dist/SmartWispr-1.0.0.dmg}"
+out_dmg="${2:-$ROOT_DIR/dist/SmartWispr-1.1.0.dmg}"
 
 if [[ ! -d "$app_path" ]]; then
     echo "Error: app bundle not found at $app_path" >&2

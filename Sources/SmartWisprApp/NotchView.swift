@@ -23,6 +23,8 @@ struct LiveNotchOverlayView: View {
     private var isAnimating: Bool {
         switch state.phase {
         case .listening, .transcribing: return true
+        // While you point at the idle notch, its little bars dance. At rest it stays still and costs nothing.
+        case .idle: return state.isHovering
         default: return false
         }
     }
@@ -170,6 +172,13 @@ private struct NotchBody: View {
                 // A glow that breathes with your voice, rising from the bottom edge.
                 RadialGradient(colors: [NotchPalette.violet.opacity(0.10 + Double(level) * 0.32), .clear],
                                center: .bottom, startRadius: 0, endRadius: 80 + level * 90)
+                // Two soft lights drifting slowly across, like an aurora behind the words.
+                RadialGradient(colors: [NotchPalette.pink.opacity(0.14 + Double(level) * 0.12), .clear],
+                               center: UnitPoint(x: 0.5 + 0.42 * sin(time * 0.55), y: 1.0),
+                               startRadius: 0, endRadius: 130)
+                RadialGradient(colors: [NotchPalette.cyan.opacity(0.08), .clear],
+                               center: UnitPoint(x: 0.5 + 0.40 * sin(time * 0.37 + 2.1), y: 0.15),
+                               startRadius: 0, endRadius: 110)
             }
             if case .pasted = state.phase { SuccessSweep().id("sweep-pasted") }
             if case .copied = state.phase { SuccessSweep().id("sweep-copied") }
@@ -216,7 +225,7 @@ private struct NotchBody: View {
                         .shadow(color: NotchPalette.violet.opacity(0.9), radius: 3)
                 }
             case .listening:
-                MicHalo(level: level)
+                MicHalo(level: level, time: time)
                 if state.duration >= 1 {
                     Text(formatTime(state.duration))
                         .font(.system(size: 10.5, weight: .medium, design: .rounded))
@@ -233,6 +242,7 @@ private struct NotchBody: View {
                     .rotationEffect(.degrees(spin(rate: 520)))
             case .pasted:
                 CheckBadge()
+                    .overlay { SparkBurst() }
             case .copied:
                 Image(systemName: "doc.on.clipboard.fill")
                     .font(.system(size: 12.5, weight: .semibold))
@@ -252,7 +262,16 @@ private struct NotchBody: View {
         switch state.phase {
         case .idle:
             if state.isHovering {
-                Keycap(text: "⌥ Space")
+                HStack(spacing: 7) {
+                    HStack(spacing: 2) {
+                        ForEach(0..<4, id: \.self) { index in
+                            Capsule()
+                                .fill(LinearGradient(colors: [NotchPalette.violet, NotchPalette.pink], startPoint: .bottom, endPoint: .top))
+                                .frame(width: 2, height: 4 + 6 * abs(sin(time * 4.2 + Double(index) * 0.8)))
+                        }
+                    }
+                    Keycap(text: "⌥ Space")
+                }
             } else {
                 HStack(spacing: 2) {
                     ForEach([4.0, 7.5, 4.0], id: \.self) { height in
@@ -296,10 +315,24 @@ private struct NotchBody: View {
                     Text("\(state.wordsToday.formatted()) words today")
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.85))
+                        .contentTransition(.numericText())
                     Spacer()
                     Text("Click to dictate · 2× fn hands-free")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.45))
+                }
+                if !state.recent.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("RECENT · CLICK TO PASTE · ⌃⌥V PASTES THE LAST")
+                            .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                            .tracking(0.6)
+                            .foregroundStyle(.white.opacity(0.32))
+                            .padding(.bottom, 2)
+                        ForEach(Array(state.recent.prefix(3).enumerated()), id: \.offset) { index, text in
+                            RecallRow(text: text, index: index) { state.onRecall?(text) }
+                        }
+                    }
+                    .padding(.top, 2)
                 }
             default:
                 if hasText {
@@ -413,9 +446,18 @@ private struct NotchBody: View {
 
 private struct MicHalo: View {
     let level: CGFloat
+    let time: Double
 
     var body: some View {
         ZStack {
+            // Rings that ripple out from the microphone, stronger the louder you speak.
+            ForEach(0..<2, id: \.self) { ring in
+                let phase = (time * 1.1 + Double(ring) * 0.5).truncatingRemainder(dividingBy: 1)
+                Circle()
+                    .stroke(NotchPalette.pink.opacity((1 - phase) * Double(min(1, level * 1.6)) * 0.7), lineWidth: 1)
+                    .frame(width: 14, height: 14)
+                    .scaleEffect(1 + phase * 1.15)
+            }
             Circle()
                 .fill(NotchPalette.violet.opacity(0.28 + Double(level) * 0.4))
                 .frame(width: 18, height: 18)
@@ -496,6 +538,68 @@ private struct CheckBadge: View {
         .onAppear {
             withAnimation(.spring(response: 0.32, dampingFraction: 0.5)) { popped = true }
             withAnimation(.easeOut(duration: 0.28).delay(0.12)) { drawn = true }
+        }
+    }
+}
+
+/// Sparks that fly out of the check when text lands.
+private struct SparkBurst: View {
+    @State private var fired = false
+    private let colors = [NotchPalette.green, NotchPalette.pink, .white, NotchPalette.violet, NotchPalette.cyan]
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<10, id: \.self) { index in
+                let angle = Double(index) / 10 * 2 * .pi + 0.3
+                let distance: CGFloat = index.isMultiple(of: 2) ? 17 : 12
+                Circle()
+                    .fill(colors[index % colors.count])
+                    .frame(width: index.isMultiple(of: 3) ? 2.6 : 1.8)
+                    .offset(x: fired ? cos(angle) * distance : 0, y: fired ? sin(angle) * distance * 0.7 : 0)
+                    .opacity(fired ? 0 : 1)
+                    .scaleEffect(fired ? 0.4 : 1)
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.65).delay(0.1)) { fired = true }
+        }
+    }
+}
+
+/// One recent dictation in the hover view. Slides in a beat after the one above it.
+private struct RecallRow: View {
+    let text: String
+    let index: Int
+    let action: () -> Void
+    @State private var shown = false
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: "arrow.uturn.left")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(hovered ? NotchPalette.pink : .white.opacity(0.35))
+                Text(text.replacingOccurrences(of: "\n", with: " "))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(hovered ? 0.95 : 0.7))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovered ? 0.10 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in withAnimation(.easeOut(duration: 0.15)) { hovered = inside } }
+        .opacity(shown ? 1 : 0)
+        .offset(y: shown ? 0 : -6)
+        .blur(radius: shown ? 0 : 3)
+        .onAppear {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.8).delay(0.06 + Double(index) * 0.06)) { shown = true }
         }
     }
 }

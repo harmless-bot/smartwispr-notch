@@ -112,10 +112,17 @@ public struct SmartWisprSettings: Equatable, Sendable {
     public var perAppStyle: Bool
     public var learnCorrections: Bool
     public var replacements: [Replacement]
+    /// The microphone's Core Audio UID, or empty for the system default input.
+    public var inputDeviceUID: String
+    /// Put back whatever was on the clipboard after SmartWispr pastes.
+    public var restoreClipboard: Bool
+    /// Turn other audio down while dictating, then back up.
+    public var duckAudio: Bool
 
     public static let defaults = SmartWisprSettings(
         engine: .apple, autoPaste: true, cleanup: .light, voiceCommands: true, language: "en-US", showWaveform: true, keepHistory: true,
-        keepNotchVisible: true, soundCues: true, silenceTimeout: 4, perAppStyle: true, learnCorrections: true, replacements: []
+        keepNotchVisible: true, soundCues: true, silenceTimeout: 4, perAppStyle: true, learnCorrections: true, replacements: [],
+        inputDeviceUID: "", restoreClipboard: true, duckAudio: true
     )
 
     public static let silenceTimeouts = [0, 2, 4, 8]
@@ -127,7 +134,8 @@ public struct SmartWisprSettings: Equatable, Sendable {
     ]
 
     public init(engine: SpeechEngine = .apple, autoPaste: Bool, cleanup: CleanupMode, voiceCommands: Bool, language: String, showWaveform: Bool, keepHistory: Bool,
-                keepNotchVisible: Bool, soundCues: Bool, silenceTimeout: Int, perAppStyle: Bool = true, learnCorrections: Bool = true, replacements: [Replacement]) {
+                keepNotchVisible: Bool, soundCues: Bool, silenceTimeout: Int, perAppStyle: Bool = true, learnCorrections: Bool = true, replacements: [Replacement],
+                inputDeviceUID: String = "", restoreClipboard: Bool = true, duckAudio: Bool = true) {
         self.engine = engine
         self.autoPaste = autoPaste
         self.cleanup = cleanup
@@ -141,6 +149,9 @@ public struct SmartWisprSettings: Equatable, Sendable {
         self.perAppStyle = perAppStyle
         self.learnCorrections = learnCorrections
         self.replacements = replacements
+        self.inputDeviceUID = inputDeviceUID
+        self.restoreClipboard = restoreClipboard
+        self.duckAudio = duckAudio
     }
 
     public static func load(from defaults: UserDefaults = .standard) -> SmartWisprSettings {
@@ -158,7 +169,10 @@ public struct SmartWisprSettings: Equatable, Sendable {
             silenceTimeout: defaults.object(forKey: SettingsKey.silenceTimeout) as? Int ?? fallback.silenceTimeout,
             perAppStyle: defaults.object(forKey: SettingsKey.perAppStyle) as? Bool ?? fallback.perAppStyle,
             learnCorrections: defaults.object(forKey: SettingsKey.learnCorrections) as? Bool ?? fallback.learnCorrections,
-            replacements: Replacement.decodeList(defaults.string(forKey: SettingsKey.replacements)) ?? fallback.replacements
+            replacements: Replacement.decodeList(defaults.string(forKey: SettingsKey.replacements)) ?? fallback.replacements,
+            inputDeviceUID: defaults.string(forKey: SettingsKey.inputDeviceUID) ?? fallback.inputDeviceUID,
+            restoreClipboard: defaults.object(forKey: SettingsKey.restoreClipboard) as? Bool ?? fallback.restoreClipboard,
+            duckAudio: defaults.object(forKey: SettingsKey.duckAudio) as? Bool ?? fallback.duckAudio
         )
     }
 
@@ -176,6 +190,9 @@ public struct SmartWisprSettings: Equatable, Sendable {
         defaults.set(perAppStyle, forKey: SettingsKey.perAppStyle)
         defaults.set(learnCorrections, forKey: SettingsKey.learnCorrections)
         defaults.set(Replacement.encodeList(replacements), forKey: SettingsKey.replacements)
+        defaults.set(inputDeviceUID, forKey: SettingsKey.inputDeviceUID)
+        defaults.set(restoreClipboard, forKey: SettingsKey.restoreClipboard)
+        defaults.set(duckAudio, forKey: SettingsKey.duckAudio)
     }
 }
 
@@ -193,4 +210,7 @@ public enum SettingsKey {
     public static let perAppStyle = "perAppStyle"
     public static let learnCorrections = "learnCorrections"
     public static let replacements = "replacements"
+    public static let inputDeviceUID = "inputDeviceUID"
+    public static let restoreClipboard = "restoreClipboard"
+    public static let duckAudio = "duckAudio"
 }

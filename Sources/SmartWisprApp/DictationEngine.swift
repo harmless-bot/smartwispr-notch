@@ -70,7 +70,8 @@ private final class PCM16kCollector: @unchecked Sendable {
 /// lowest latency) and Apple On-Device (`SFSpeechRecognizer`). Never blocks dictation:
 /// if Parakeet isn't loaded yet or the chosen locale isn't supported, it falls back
 /// immediately to Apple On-Device.
-final class DictationEngine {
+/// Its state is only touched on `queue`, which is why it can be shared across threads.
+final class DictationEngine: @unchecked Sendable {
     private enum ActiveBackend {
         case none, apple, parakeet
     }
@@ -133,6 +134,8 @@ final class DictationEngine {
     }
 
     var active: Bool { queue.sync { isListening || isStopping } }
+    /// True only while the microphone is open (not while finishing up).
+    var isCapturing: Bool { queue.sync { isListening && !isStopping } }
 
     func start(handsFree: Bool = false) {
         queue.async { [weak self] in
@@ -221,6 +224,7 @@ final class DictationEngine {
 
         let engine = AVAudioEngine()
         audioEngine = engine
+        AudioSystem.selectInput(uid: settings.inputDeviceUID, for: engine)
         let inputNode = engine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -259,8 +263,15 @@ final class DictationEngine {
         let showWaveform = settings.showWaveform
         let sounds = settings.soundCues
         let locale = settings.language
+        let duck = settings.duckAudio
         DispatchQueue.main.async {
             if sounds { Sound.play(.start) }
+            // Let the start cue play at full volume before other audio goes quiet.
+            if duck {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                    if self?.isCapturing == true { AudioSystem.duck() }
+                }
+            }
             self.overlay.showListening(handsFree: handsFree, app: app, showWaveform: showWaveform)
             self.onActiveChange?(true)
         }
@@ -315,6 +326,7 @@ final class DictationEngine {
 
         let engine = AVAudioEngine()
         audioEngine = engine
+        AudioSystem.selectInput(uid: settings.inputDeviceUID, for: engine)
         let inputNode = engine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -350,8 +362,15 @@ final class DictationEngine {
         let handsFree = isHandsFree
         let showWaveform = settings.showWaveform
         let sounds = settings.soundCues
+        let duck = settings.duckAudio
         DispatchQueue.main.async {
             if sounds { Sound.play(.start) }
+            // Let the start cue play at full volume before other audio goes quiet.
+            if duck {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                    if self?.isCapturing == true { AudioSystem.duck() }
+                }
+            }
             self.overlay.showListening(handsFree: handsFree, app: app, showWaveform: showWaveform)
             self.onActiveChange?(true)
         }
@@ -450,6 +469,7 @@ final class DictationEngine {
         queue.async { [weak self] in
             guard let self, self.isListening, !self.isStopping else { return }
             self.isStopping = true
+            AudioSystem.restoreVolume()
             DispatchQueue.main.async { self.overlay.showTranscribing() }
 
             if self.activeBackend == .parakeet {
@@ -545,6 +565,7 @@ final class DictationEngine {
         }
 
         let pasted: Bool
+        let clipboard = settings.restoreClipboard && settings.autoPaste ? ClipboardSnapshot.take() : nil
         if settings.autoPaste {
             pasted = Paste.paste(processed.text, pressReturn: processed.sendReturn, pressTab: processed.action == .pressTab)
             if pasted && settings.learnCorrections && !processed.sendReturn && processed.action != .pressTab, let pid = frontApp?.processIdentifier {
@@ -553,6 +574,11 @@ final class DictationEngine {
         } else {
             Paste.copy(processed.text)
             pasted = false
+        }
+        if pasted, let clipboard {
+            // Wait for the app to read the pasted text (and any Return), then put your clipboard back.
+            let changeCount = NSPasteboard.general.changeCount
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { clipboard.restore(ifUnchangedSince: changeCount) }
         }
 
         let record = DictationRecord(text: processed.text, rawText: raw, duration: (elapsed * 10).rounded() / 10, app: app)
@@ -591,6 +617,7 @@ final class DictationEngine {
     }
 
     private func cleanupSession() {
+        AudioSystem.restoreVolume()
         isListening = false
         isStopping = false
         activeBackend = .none

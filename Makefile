@@ -4,7 +4,7 @@ APP_NAME     := SmartWispr
 DEBUG_APP    := .build/debug/$(APP_NAME).app
 RELEASE_APP  := .build/release/$(APP_NAME).app
 INSTALL_APP  := /Applications/$(APP_NAME).app
-DMG_OUT      := dist/$(APP_NAME)-1.0.0.dmg
+DMG_OUT      := dist/$(APP_NAME)-1.1.0.dmg
 
 .PHONY: help build release run install test dmg clean
 

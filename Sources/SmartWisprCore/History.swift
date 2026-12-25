@@ -53,6 +53,48 @@ public final class HistoryStore {
         save()
     }
 
+    public func delete(id: UUID) {
+        records.removeAll { $0.id == id }
+        save()
+    }
+
+    /// Records whose text or app contains every word of `query`, case- and accent-insensitive.
+    public func search(_ query: String) -> [DictationRecord] {
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !terms.isEmpty else { return records }
+        return records.filter { record in
+            terms.allSatisfy { term in
+                record.text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                    || record.app.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+            }
+        }
+    }
+
+    /// The given records as a Markdown document, grouped by day, newest first.
+    public static func markdown(_ records: [DictationRecord], calendar: Calendar = .current, timeZone: TimeZone = .current) -> String {
+        let day = DateFormatter()
+        day.dateFormat = "EEEE, d MMMM yyyy"
+        day.timeZone = timeZone
+        day.locale = Locale(identifier: "en_US_POSIX")
+        let time = DateFormatter()
+        time.dateFormat = "HH:mm"
+        time.timeZone = timeZone
+        time.locale = Locale(identifier: "en_US_POSIX")
+
+        var out = "# SmartWispr dictations\n"
+        var currentDay = ""
+        for record in records {
+            let heading = day.string(from: record.date)
+            if heading != currentDay {
+                out += "\n## \(heading)\n\n"
+                currentDay = heading
+            }
+            let text = record.text.replacingOccurrences(of: "\n", with: "\n  ")
+            out += "- **\(time.string(from: record.date))** · \(record.app) · \(record.wordCount) words  \n  \(text)\n"
+        }
+        return out
+    }
+
     /// Total words dictated today, for the menu header.
     public func wordsToday(calendar: Calendar = .current, now: Date = Date()) -> Int {
         records.filter { calendar.isDate($0.date, inSameDayAs: now) }.reduce(0) { $0 + $1.wordCount }

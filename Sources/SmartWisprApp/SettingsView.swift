@@ -17,6 +17,10 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.silenceTimeout) private var silenceTimeout = SmartWisprSettings.defaults.silenceTimeout
     @AppStorage(SettingsKey.perAppStyle) private var perAppStyle = SmartWisprSettings.defaults.perAppStyle
     @AppStorage(SettingsKey.learnCorrections) private var learnCorrections = SmartWisprSettings.defaults.learnCorrections
+    @AppStorage(SettingsKey.inputDeviceUID) private var inputDeviceUID = SmartWisprSettings.defaults.inputDeviceUID
+    @AppStorage(SettingsKey.restoreClipboard) private var restoreClipboard = SmartWisprSettings.defaults.restoreClipboard
+    @AppStorage(SettingsKey.duckAudio) private var duckAudio = SmartWisprSettings.defaults.duckAudio
+    @State private var microphones: [AudioSystem.InputDevice] = []
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var confirmDeleteAll = false
     @State private var learnedCount = 0
@@ -25,6 +29,7 @@ struct SettingsView: View {
     @ObservedObject var parakeet: ParakeetService
     let memoryStore: AdaptiveMemoryStore
     var onClearHistory: () -> Void
+    var onShowHistory: () -> Void = {}
 
     private var selectedEngine: SpeechEngine {
         SpeechEngine(rawValue: engine) ?? .apple
@@ -74,7 +79,21 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Microphone", selection: $inputDeviceUID) {
+                    Text("System Default").tag("")
+                    ForEach(microphones) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                    // Keep a chosen mic that's unplugged right now, so the choice isn't lost.
+                    if !inputDeviceUID.isEmpty, !microphones.contains(where: { $0.uid == inputDeviceUID }) {
+                        Text("Disconnected microphone").tag(inputDeviceUID)
+                    }
+                }
+                .onAppear { microphones = AudioSystem.inputDevices() }
                 Toggle("Paste into the active app", isOn: $autoPaste)
+                Toggle("Keep my clipboard after pasting", isOn: $restoreClipboard)
+                    .disabled(!autoPaste)
+                Toggle("Lower other audio while dictating", isOn: $duckAudio)
                 Picker("Cleanup", selection: $cleanup) {
                     ForEach(CleanupMode.allCases, id: \.rawValue) { mode in
                         Text(mode.title).tag(mode.rawValue)
@@ -140,7 +159,11 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Keep history on this Mac", isOn: $keepHistory)
-                Button("Clear History", role: .destructive, action: onClearHistory)
+                HStack {
+                    Button("Open History…", action: onShowHistory)
+                    Spacer()
+                    Button("Clear History", role: .destructive, action: onClearHistory)
+                }
             } header: {
                 Text("History")
             }
