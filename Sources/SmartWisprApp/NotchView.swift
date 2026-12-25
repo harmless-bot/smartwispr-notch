@@ -1,3 +1,4 @@
+import SmartWisprCore
 import SwiftUI
 
 enum NotchPalette {
@@ -330,8 +331,8 @@ private struct NotchBody: View {
     }
 
     @ViewBuilder private var transcript: some View {
-        let separator = (!state.confirmed.isEmpty && !state.provisional.isEmpty) ? " " : ""
-        let text = Text("\(Text(state.confirmed + separator).foregroundStyle(.white.opacity(0.96)))\(Text(state.provisional).foregroundStyle(.white.opacity(0.46)))")
+        let attr = makeHighlightedTranscript(confirmed: state.confirmed, provisional: state.provisional)
+        let text = Text(attr)
             .font(.system(size: 13.5, weight: .medium))
             .tracking(-0.15)
             .lineSpacing(2)
@@ -344,6 +345,39 @@ private struct NotchBody: View {
             text.overlay { Rectangle().fill(shimmer(base: 0, peak: 0.55)).blendMode(.plusLighter).mask(text) }
         } else {
             text
+        }
+    }
+
+    private func makeHighlightedTranscript(confirmed: String, provisional: String) -> AttributedString {
+        var result = AttributedString()
+        appendSegments(TranscriptProcessor.highlight(confirmed), baseOpacity: 0.96, into: &result)
+        if !confirmed.isEmpty && !provisional.isEmpty {
+            result.append(AttributedString(" "))
+        }
+        appendSegments(TranscriptProcessor.highlight(provisional), baseOpacity: 0.46, into: &result)
+        return result
+    }
+
+    private func appendSegments(_ segments: [DisplaySegment], baseOpacity: Double, into out: inout AttributedString) {
+        for seg in segments {
+            switch seg.kind {
+            case .text:
+                var piece = AttributedString(seg.text)
+                piece.foregroundColor = .white.opacity(baseOpacity)
+                out.append(piece)
+            case .command(let symbol, let category):
+                let color: Color = switch category {
+                case .action: NotchPalette.green
+                case .edit: NotchPalette.orange
+                case .format: NotchPalette.cyan
+                }
+                var chip = AttributedString(" \(symbol) \(seg.text) ")
+                chip.font = .system(size: 12, weight: .semibold, design: .rounded)
+                chip.foregroundColor = color
+                chip.backgroundColor = color.opacity(0.18)
+                chip.baselineOffset = 0.5
+                out.append(chip)
+            }
         }
     }
 

@@ -14,9 +14,9 @@ enum Paste {
         pasteboard.setString(text, forType: .string)
     }
 
-    /// Copies `text` and presses ⌘V (and Return when asked). Returns false when Accessibility is off, leaving the text on the clipboard.
+    /// Copies `text` and presses ⌘V (and Return or Tab when asked). Returns false when Accessibility is off, leaving the text on the clipboard.
     @discardableResult
-    static func paste(_ text: String, pressReturn: Bool) -> Bool {
+    static func paste(_ text: String, pressReturn: Bool, pressTab: Bool = false) -> Bool {
         guard !text.isEmpty else { return false }
         copy(text)
         guard AXIsProcessTrusted() else { return false }
@@ -27,6 +27,9 @@ enum Paste {
             // Give Electron/web inputs time to commit the pasted text before Return submits it.
             usleep(75_000)
             post(key: CGKeyCode(kVK_Return), flags: [], source: source)
+        } else if pressTab {
+            usleep(60_000)
+            post(key: CGKeyCode(kVK_Tab), flags: [], source: source)
         }
         return true
     }
@@ -37,6 +40,15 @@ enum Paste {
         guard AXIsProcessTrusted() else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
         post(key: CGKeyCode(kVK_Return), flags: [], source: source)
+        return true
+    }
+
+    /// Executes a standalone voice shortcut command in the frontmost app.
+    @discardableResult
+    static func perform(key: CGKeyCode, flags: CGEventFlags = []) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let source = CGEventSource(stateID: .combinedSessionState)
+        post(key: key, flags: flags, source: source)
         return true
     }
 

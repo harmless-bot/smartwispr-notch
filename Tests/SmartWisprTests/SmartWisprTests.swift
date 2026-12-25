@@ -67,6 +67,33 @@ final class TranscriptProcessorTests: XCTestCase {
         XCTAssertFalse(midSentence.sendReturn)
     }
 
+    func testExpandedVoiceCommandsAndHighlighting() {
+        let bullet = process("tasks bullet buy milk next bullet ship app")
+        XCTAssertTrue(bullet.text.contains("\n•"))
+
+        let caps = process("say all caps asap please")
+        XCTAssertEqual(caps.text, "Say ASAP please")
+
+        let quoted = process("title quote hello world unquote")
+        XCTAssertEqual(quoted.text, "Title \"hello world\"")
+
+        let undo = process("undo that")
+        XCTAssertEqual(undo.action, .undo)
+        XCTAssertEqual(undo.text, "")
+
+        let selectAll = process("select all")
+        XCTAssertEqual(selectAll.action, .selectAll)
+
+        let tab = process("first name press tab")
+        XCTAssertEqual(tab.text, "First name")
+        XCTAssertEqual(tab.action, .pressTab)
+
+        let segments = TranscriptProcessor.highlight("ship the build new line enter")
+        XCTAssertTrue(segments.contains { $0.isCommand && $0.text.lowercased() == "new line" })
+        XCTAssertTrue(segments.contains { $0.isCommand && $0.text.lowercased() == "enter" })
+        XCTAssertTrue(segments.contains { !$0.isCommand && $0.text.contains("ship the build") })
+    }
+
     func testEmptyInputStaysEmpty() {
         XCTAssertEqual(process("   ").text, "")
         XCTAssertEqual(process("um uh").text, "")

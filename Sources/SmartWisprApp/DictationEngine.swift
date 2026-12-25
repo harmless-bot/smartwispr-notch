@@ -1,6 +1,7 @@
 import Accelerate
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
 import SmartWisprCore
 import Speech
 
@@ -523,11 +524,16 @@ final class DictationEngine {
         let app = frontApp?.localizedName ?? Paste.frontmostAppName()
         let sounds = settings.soundCues
 
+        if processed.action == .cancel {
+            DispatchQueue.main.async { self.overlay.hideNow() }
+            return
+        }
+
         if processed.text.isEmpty {
-            if processed.sendReturn, settings.autoPaste, Paste.pressReturn() {
+            if settings.autoPaste && executeStandaloneAction(processed.action) {
                 DispatchQueue.main.async {
                     if sounds { Sound.play(.done) }
-                    self.overlay.showPasted(text: "", words: 0, app: app, sendReturn: true)
+                    self.overlay.showPasted(text: "", words: 0, app: app, sendReturn: processed.action == .pressReturn)
                 }
             } else {
                 DispatchQueue.main.async { self.overlay.hideNow() }
@@ -537,8 +543,8 @@ final class DictationEngine {
 
         let pasted: Bool
         if settings.autoPaste {
-            pasted = Paste.paste(processed.text, pressReturn: processed.sendReturn)
-            if pasted && settings.learnCorrections && !processed.sendReturn, let pid = frontApp?.processIdentifier {
+            pasted = Paste.paste(processed.text, pressReturn: processed.sendReturn, pressTab: processed.action == .pressTab)
+            if pasted && settings.learnCorrections && !processed.sendReturn && processed.action != .pressTab, let pid = frontApp?.processIdentifier {
                 correctionWatcher.watch(pastedText: processed.text, targetPID: pid)
             }
         } else {
@@ -556,6 +562,19 @@ final class DictationEngine {
                 self.overlay.showCopied(text: processed.text, words: words)
             }
             self.onFinished?(record)
+        }
+    }
+
+    private func executeStandaloneAction(_ action: VoiceAction) -> Bool {
+        switch action {
+        case .pressReturn: Paste.pressReturn()
+        case .pressTab: Paste.perform(key: CGKeyCode(kVK_Tab))
+        case .undo: Paste.perform(key: CGKeyCode(kVK_ANSI_Z), flags: .maskCommand)
+        case .selectAll: Paste.perform(key: CGKeyCode(kVK_ANSI_A), flags: .maskCommand)
+        case .copySelection: Paste.perform(key: CGKeyCode(kVK_ANSI_C), flags: .maskCommand)
+        case .pasteClipboard: Paste.perform(key: CGKeyCode(kVK_ANSI_V), flags: .maskCommand)
+        case .deleteLine: Paste.perform(key: CGKeyCode(kVK_Delete), flags: .maskCommand)
+        case .none, .cancel: false
         }
     }
 

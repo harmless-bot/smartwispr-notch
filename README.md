@@ -39,7 +39,7 @@ Recognition runs entirely on your Mac.
 | 📖 **Custom words & hotword boosting** | Teach it names (“smart whisper” → *SmartWispr*). Entries also feed straight into Parakeet's decode-time vocabulary biasing. |
 | 🧠 **On-device self-learning** | Watches the focused field briefly after paste (opt-out in Settings); repeated fixes auto-promote into replacements and decoder hotwords. |
 | 🎯 **Per-app style** | Skips auto-periods in chat apps (Slack, Discord, WhatsApp) and preserves raw casing in terminals and IDEs. |
-| 🗣️ **Voice commands** | “comma”, “period”, “question mark”, “new line”, “new paragraph”, “scratch that” (drops the sentence), “enter” / “send it” (pastes, then presses Return). |
+| 🗣️ **Voice commands** | Live-highlighted command chips inside the notch: **actions** (`enter` / `send it`, `press tab`, `undo`, `select all`, `copy that`, `paste that`, `delete line`), **editing** (`scratch that`, `scratch all`, `cancel`), and **formatting** (`comma`, `period`, `question mark`, `new line`, `new paragraph`, `bullet`, `ellipsis`, `quote … unquote`, `all caps`, `capitalize`, brackets, parens, hyphen, slash, `@`, `#`). |
 | ✨ **Cleanup** | *Light* removes “um”, “uh” and “you know” and fixes spacing and capitals. *Smart* also ends sentences with a period. |
 | 📊 **Stats** | Words today, speaking speed (wpm) and your daily streak, in the menu bar. |
 | 🔁 **Paste last dictation** | Missed the field? Paste it again from the menu, or click any recent dictation to copy it. |
@@ -107,7 +107,7 @@ If SmartWispr isn't in the Accessibility list, click **+** under the list, choos
 
 Open them from the menu bar icon → **Settings…** (<kbd>⌘ ,</kbd>).
 
-- **Speech Model:** switch between *Apple On-Device* and *NVIDIA Parakeet v3* (one-click download, pre-warmed on launch, shows measured decode latency in ms, and Remove)
+- **Speech Model:** switch between *Apple On-Device* and any of the 7 downloadable Neural Engine models (one-click download, pre-warmed on launch, exact disk size, cancel in-flight downloads, delete individual models or delete all)
 - **Dictation:** paste or copy only, cleanup level, voice commands, sound cues, silence auto-stop, language
 - **Notch:** keep the idle notch visible (turn it off to show the notch only while dictating), live waveform
 - **Custom words:** heard → typed pairs
