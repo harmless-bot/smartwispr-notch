@@ -8,7 +8,7 @@ enum Snapshot {
         let view: AnyView
         let size: CGSize
         if name == "settings" {
-            return renderAppKit(SettingsView(permissions: PermissionsModel(), onClearHistory: {}), to: url)
+            return renderAppKit(SettingsView(permissions: PermissionsModel(), parakeet: ParakeetService(), onClearHistory: {}), to: url)
         } else {
             let state = LiveNotchState()
             state.notchWidth = 186

@@ -5,6 +5,7 @@ import Speech
 import SwiftUI
 
 struct SettingsView: View {
+    @AppStorage(SettingsKey.engine) private var engine = SmartWisprSettings.defaults.engine.rawValue
     @AppStorage(SettingsKey.autoPaste) private var autoPaste = SmartWisprSettings.defaults.autoPaste
     @AppStorage(SettingsKey.cleanup) private var cleanup = SmartWisprSettings.defaults.cleanup.rawValue
     @AppStorage(SettingsKey.voiceCommands) private var voiceCommands = SmartWisprSettings.defaults.voiceCommands
@@ -17,10 +18,35 @@ struct SettingsView: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     @ObservedObject var permissions: PermissionsModel
+    @ObservedObject var parakeet: ParakeetService
     var onClearHistory: () -> Void
 
     var body: some View {
         Form {
+            Section {
+                Picker("Engine", selection: $engine) {
+                    ForEach(SpeechEngine.allCases, id: \.rawValue) { choice in
+                        Text(choice.title).tag(choice.rawValue)
+                    }
+                }
+                .onChange(of: engine) { _, value in
+                    if value == SpeechEngine.parakeetV3.rawValue {
+                        parakeet.prepareIfCached()
+                    }
+                }
+
+                if engine == SpeechEngine.parakeetV3.rawValue {
+                    ParakeetStatusRow(parakeet: parakeet)
+                }
+            } header: {
+                Text("Speech Model")
+            } footer: {
+                Text(engine == SpeechEngine.parakeetV3.rawValue
+                     ? "Runs on the Apple Neural Engine (~460 MB on disk, English + 25 European languages). Falls back instantly to Apple on-device while downloading or for Hindi/Japanese — never blocks dictation."
+                     : "Built into macOS with zero download. Switch to NVIDIA Parakeet v3 for much faster accuracy on English.")
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 LabeledContent("Hold to talk", value: "⌥ Space")
                 LabeledContent("Hands-free", value: "Double-tap fn")
@@ -113,9 +139,62 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .tint(.smartViolet)
-        .frame(width: 480, height: 700)
-        .onAppear { permissions.refresh() }
+        .frame(width: 480, height: 760)
+        .onAppear { permissions.refresh(); parakeet.refreshStatus() }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in permissions.refresh() }
+    }
+}
+
+private struct ParakeetStatusRow: View {
+    @ObservedObject var parakeet: ParakeetService
+
+    var body: some View {
+        switch parakeet.status {
+        case .ready:
+            LabeledContent("Parakeet v3") {
+                HStack(spacing: 8) {
+                    Label(parakeet.lastLatencyMs.map { "Ready · \($0) ms" } ?? "Ready on Neural Engine", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Button("Remove", role: .destructive) {
+                        parakeet.deleteModel()
+                    }
+                    .controlSize(.small)
+                }
+            }
+        case .loading:
+            LabeledContent("Parakeet v3") {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Warming up…").foregroundStyle(.secondary)
+                }
+            }
+        case .downloading(let fraction, let label):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(label).font(.subheadline)
+                    Spacer()
+                    Text("\(Int((fraction * 100).rounded()))%")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                ProgressView(value: fraction)
+            }
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(message).font(.caption).foregroundStyle(.orange).lineLimit(2)
+                Button("Retry Download") { parakeet.downloadAndPrepare() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
+        case .notDownloaded:
+            LabeledContent("Parakeet v3") {
+                Button(ParakeetService.isModelOnDisk ? "Load & Warm Up" : "Download (~460 MB)") {
+                    parakeet.downloadAndPrepare()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+        }
     }
 }
 

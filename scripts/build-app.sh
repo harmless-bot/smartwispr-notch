@@ -31,6 +31,11 @@ cp "$binary" "$app/Contents/MacOS/SmartWispr"
 chmod +x "$app/Contents/MacOS/SmartWispr"
 cp "$ROOT_DIR/Resources/Info.plist" "$app/Contents/Info.plist"
 
+for bundle in "$bin_path"/*.bundle; do
+    [[ -d "$bundle" ]] || continue
+    cp -R "$bundle" "$app/Contents/Resources/"
+done
+
 icns="$ROOT_DIR/.build/AppIcon.icns"
 icon_script="$ROOT_DIR/scripts/generate-icon.swift"
 if [[ ! -f "$icns" || "$icon_script" -nt "$icns" ]]; then

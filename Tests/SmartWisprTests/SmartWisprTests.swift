@@ -114,6 +114,18 @@ final class SettingsTests: XCTestCase {
         defaults.set("aggressive", forKey: SettingsKey.cleanup)
         XCTAssertEqual(SmartWisprSettings.load(from: defaults).cleanup, .light)
     }
+
+    func testEngineRoundTripAndUnknownFallback() throws {
+        let suite = "SmartWisprTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var settings = SmartWisprSettings.defaults
+        settings.engine = .parakeetV3
+        settings.save(to: defaults)
+        XCTAssertEqual(SmartWisprSettings.load(from: defaults).engine, .parakeetV3)
+        defaults.set("nonexistent-engine", forKey: SettingsKey.engine)
+        XCTAssertEqual(SmartWisprSettings.load(from: defaults).engine, .apple)
+    }
 }
 
 final class HistoryStoreTests: XCTestCase {

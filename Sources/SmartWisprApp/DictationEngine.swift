@@ -4,12 +4,84 @@ import AVFoundation
 import SmartWisprCore
 import Speech
 
-/// Live on-device speech recognition: captures the microphone, streams partial text to the notch,
-/// and pastes the cleaned transcript when dictation stops.
+/// Thread-safe 16 kHz mono Float32 sample accumulator with reusable AVAudioConverter.
+private final class PCM16kCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var samples: [Float] = []
+    private let converter: AVAudioConverter?
+    private let targetFormat: AVAudioFormat
+
+    init(inputFormat: AVAudioFormat) {
+        self.targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
+        self.converter = AVAudioConverter(from: inputFormat, to: self.targetFormat)
+        self.samples.reserveCapacity(16_000 * 15)
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard let converter else { return }
+        let ratio = 16_000.0 / max(1.0, buffer.format.sampleRate)
+        let capacity = max(1, AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64)
+        guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
+
+        var consumed = false
+        var error: NSError?
+        converter.convert(to: output, error: &error) { _, outStatus in
+            if consumed {
+                outStatus.pointee = .noDataNow
+                return nil
+            }
+            consumed = true
+            outStatus.pointee = .haveData
+            return buffer
+        }
+        guard error == nil, output.frameLength > 0, let ptr = output.floatChannelData?[0] else { return }
+        let count = Int(output.frameLength)
+        lock.lock()
+        samples.append(contentsOf: UnsafeBufferPointer(start: ptr, count: count))
+        lock.unlock()
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return samples.count
+    }
+
+    func snapshot(maxTrailingSamples: Int? = nil) -> [Float] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let maxTrailingSamples, samples.count > maxTrailingSamples {
+            return Array(samples.suffix(maxTrailingSamples))
+        }
+        return samples
+    }
+
+    func drain() -> [Float] {
+        lock.lock()
+        defer { lock.unlock() }
+        let out = samples
+        samples.removeAll(keepingCapacity: false)
+        return out
+    }
+}
+
+/// Live on-device speech recognition supporting both NVIDIA Parakeet v3 (Neural Engine,
+/// lowest latency) and Apple On-Device (`SFSpeechRecognizer`). Never blocks dictation:
+/// if Parakeet isn't loaded yet or the chosen locale isn't supported, it falls back
+/// immediately to Apple On-Device.
 final class DictationEngine {
+    private enum ActiveBackend {
+        case none, apple, parakeet
+    }
+
+    private var activeBackend: ActiveBackend = .none
     private var audioEngine: AVAudioEngine?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+
+    private var pcmCollector: PCM16kCollector?
+    private var previewTask: Task<Void, Never>?
+    private var finalDecodeTask: Task<Void, Never>?
 
     private var isListening = false
     private var isStopping = false
@@ -24,14 +96,16 @@ final class DictationEngine {
 
     private let queue = DispatchQueue(label: "app.smartwispr.engine")
     private let overlay: LiveNotchOverlayController
+    private let parakeet: ParakeetService
 
     /// Called on the main queue after each finished dictation that produced text.
     var onFinished: ((DictationRecord) -> Void)?
     /// Called on the main queue when listening starts or stops.
     var onActiveChange: ((Bool) -> Void)?
 
-    init(overlay: LiveNotchOverlayController) {
+    init(overlay: LiveNotchOverlayController, parakeet: ParakeetService) {
         self.overlay = overlay
+        self.parakeet = parakeet
     }
 
     var active: Bool { queue.sync { isListening || isStopping } }
@@ -42,33 +116,67 @@ final class DictationEngine {
             self.isHandsFree = handsFree
             self.settings = SmartWisprSettings.load()
 
-            switch SFSpeechRecognizer.authorizationStatus() {
-            case .authorized:
-                self.requestMicrophone()
-            case .notDetermined:
-                SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            // Decide backend WITHOUT blocking: Parakeet only when ready AND locale supported.
+            let locale = self.settings.language
+            let wantsParakeet = self.settings.engine == .parakeetV3 && ParakeetService.supports(locale: locale)
+            if wantsParakeet {
+                Task { @MainActor [weak self] in
                     guard let self else { return }
-                    if status == .authorized {
-                        self.queue.async { self.requestMicrophone() }
-                    } else {
-                        self.fail("Turn on Speech Recognition for SmartWispr in System Settings.")
+                    let ready = self.parakeet.isReady
+                    if !ready {
+                        self.parakeet.prepareIfCached()
+                    }
+                    self.queue.async {
+                        if ready {
+                            self.requestMicrophone(backend: .parakeet)
+                        } else {
+                            self.checkSpeechThenMicrophone()
+                        }
                     }
                 }
-            default:
-                self.fail("Turn on Speech Recognition for SmartWispr in System Settings.")
+            } else {
+                self.checkSpeechThenMicrophone()
             }
         }
     }
 
-    private func requestMicrophone() {
+    private func checkSpeechThenMicrophone() {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized:
+            requestMicrophone(backend: .apple)
+        case .notDetermined:
+            SFSpeechRecognizer.requestAuthorization { [weak self] status in
+                guard let self else { return }
+                if status == .authorized {
+                    self.queue.async { self.requestMicrophone(backend: .apple) }
+                } else {
+                    self.fail("Turn on Speech Recognition for SmartWispr in System Settings.")
+                }
+            }
+        default:
+            fail("Turn on Speech Recognition for SmartWispr in System Settings.")
+        }
+    }
+
+    private func requestMicrophone(backend: ActiveBackend) {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
-            beginCapture()
+            if backend == .parakeet {
+                beginParakeetCapture()
+            } else {
+                beginAppleCapture()
+            }
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
                 guard let self else { return }
                 if granted {
-                    self.queue.async { self.beginCapture() }
+                    self.queue.async {
+                        if backend == .parakeet {
+                            self.beginParakeetCapture()
+                        } else {
+                            self.beginAppleCapture()
+                        }
+                    }
                 } else {
                     self.fail("Turn on Microphone access for SmartWispr in System Settings.")
                 }
@@ -78,7 +186,87 @@ final class DictationEngine {
         }
     }
 
-    private func beginCapture() {
+    // MARK: - Parakeet v3 Fast Path (Neural Engine)
+
+    private func beginParakeetCapture() {
+        cleanupSession()
+
+        let engine = AVAudioEngine()
+        audioEngine = engine
+        let inputNode = engine.inputNode
+        let format = inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            cleanupSession()
+            fail("No microphone found.")
+            return
+        }
+
+        let collector = PCM16kCollector(inputFormat: format)
+        pcmCollector = collector
+        latestRawText = ""
+        smoothedBands = [Float](repeating: 0.08, count: 16)
+        startTime = Date()
+        lastVoiceTime = ProcessInfo.processInfo.systemUptime
+        isListening = true
+        isStopping = false
+        activeBackend = .parakeet
+
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            guard let self else { return }
+            collector.append(buffer)
+            self.processAudioLevels(buffer)
+        }
+
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            cleanupSession()
+            fail("Microphone error: \(error.localizedDescription)")
+            return
+        }
+
+        let app = Paste.frontmostAppName()
+        let handsFree = isHandsFree
+        let showWaveform = settings.showWaveform
+        let sounds = settings.soundCues
+        let locale = settings.language
+        DispatchQueue.main.async {
+            if sounds { Sound.play(.start) }
+            self.overlay.showListening(handsFree: handsFree, app: app, showWaveform: showWaveform)
+            self.onActiveChange?(true)
+        }
+
+        // Rolling live preview loop: decodes every ~420 ms only when new speech arrived.
+        previewTask = Task { [weak self] in
+            var lastCount = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(420))
+                guard !Task.isCancelled, let self else { return }
+                let count = collector.count
+                guard count >= 6_400, count - lastCount >= 5_600 else { continue }
+                lastCount = count
+                // Keep preview window lean (8 s) so in-flight preview never stalls final decode on release.
+                let snapshot = collector.snapshot(maxTrailingSamples: 16_000 * 8)
+                guard let text = await self.parakeet.transcribePreview(samples: snapshot, locale: locale),
+                      !Task.isCancelled, !text.isEmpty else { continue }
+                self.queue.async { [weak self] in
+                    guard let self, self.isListening, !self.isStopping else { return }
+                    self.latestRawText = text
+                    let parts = TranscriptProcessor.splitPartial(text, isFinal: false)
+                    let words = text.split(separator: " ").count
+                    let elapsed = (Date().timeIntervalSince(self.startTime ?? Date()) * 10).rounded() / 10
+                    DispatchQueue.main.async {
+                        self.overlay.updatePartial(confirmed: parts.confirmed, provisional: parts.provisional, words: words, duration: elapsed)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Apple On-Device Fallback Path
+
+    private func beginAppleCapture() {
         cleanupSession()
 
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: settings.language)), recognizer.isAvailable else {
@@ -110,6 +298,7 @@ final class DictationEngine {
         lastVoiceTime = ProcessInfo.processInfo.systemUptime
         isListening = true
         isStopping = false
+        activeBackend = .apple
 
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self else { return }
@@ -173,6 +362,8 @@ final class DictationEngine {
         }
     }
 
+    // MARK: - Levels & Silence Detection
+
     private func processAudioLevels(_ buffer: AVAudioPCMBuffer) {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastLevelUpdate >= 0.04 else { return }
@@ -213,8 +404,6 @@ final class DictationEngine {
         queue.async { [weak self] in self?.checkSilence(level: level, now: now) }
     }
 
-    /// In hands-free mode, finishes on its own after `silenceTimeout` seconds without speech
-    /// once something has been said (or after a longer wait if nothing ever was).
     private func checkSilence(level: Double, now: TimeInterval) {
         guard isListening, !isStopping else { return }
         if level > 0.09 { lastVoiceTime = now }
@@ -224,18 +413,52 @@ final class DictationEngine {
         if quiet >= limit { stop() }
     }
 
+    // MARK: - Stop / Cancel / Finalize
+
     func stop() {
         queue.async { [weak self] in
             guard let self, self.isListening, !self.isStopping else { return }
             self.isStopping = true
             DispatchQueue.main.async { self.overlay.showTranscribing() }
-            self.audioEngine?.stop()
-            self.audioEngine?.inputNode.removeTap(onBus: 0)
-            self.recognitionRequest?.endAudio()
-            // The recognizer usually delivers a final result first; don't wait on it forever.
-            self.queue.asyncAfter(deadline: .now() + 0.65) { [weak self] in
-                guard let self, self.isStopping else { return }
-                self.finalizeSession(cancelled: false)
+
+            if self.activeBackend == .parakeet {
+                self.previewTask?.cancel()
+                self.previewTask = nil
+                self.audioEngine?.stop()
+                self.audioEngine?.inputNode.removeTap(onBus: 0)
+                let samples = self.pcmCollector?.drain() ?? []
+                let locale = self.settings.language
+                self.finalDecodeTask = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let decodedText: String
+                    if samples.count >= 4_800 {
+                        do {
+                            let result = try await self.parakeet.transcribe(samples: samples, locale: locale)
+                            decodedText = result.text
+                            NSLog("SmartWispr: Parakeet v3 transcribed \(samples.count / 16000)s in \(result.latencyMs) ms")
+                        } catch {
+                            decodedText = ""
+                        }
+                    } else {
+                        decodedText = ""
+                    }
+                    guard !Task.isCancelled else { return }
+                    self.queue.async {
+                        if !decodedText.isEmpty {
+                            self.latestRawText = decodedText
+                        }
+                        self.finalizeSession(cancelled: false)
+                    }
+                }
+            } else {
+                self.audioEngine?.stop()
+                self.audioEngine?.inputNode.removeTap(onBus: 0)
+                self.recognitionRequest?.endAudio()
+                // The recognizer usually delivers a final result first; don't wait on it forever.
+                self.queue.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+                    guard let self, self.isStopping else { return }
+                    self.finalizeSession(cancelled: false)
+                }
             }
         }
     }
@@ -305,6 +528,12 @@ final class DictationEngine {
     private func cleanupSession() {
         isListening = false
         isStopping = false
+        activeBackend = .none
+        previewTask?.cancel()
+        previewTask = nil
+        finalDecodeTask?.cancel()
+        finalDecodeTask = nil
+        pcmCollector = nil
         if let engine = audioEngine {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)

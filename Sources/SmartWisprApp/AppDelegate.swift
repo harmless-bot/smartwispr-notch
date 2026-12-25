@@ -5,7 +5,8 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let overlay = LiveNotchOverlayController()
-    private lazy var engine = DictationEngine(overlay: overlay)
+    private let parakeet = ParakeetService()
+    private lazy var engine = DictationEngine(overlay: overlay, parakeet: parakeet)
     private let hotkeys = GlobalHotkeyMonitor()
     private let history = HistoryStore()
     private let permissions = PermissionsModel()
@@ -39,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         setUpStatusItem()
         applySettings()
+        if SmartWisprSettings.load().engine == .parakeetV3 {
+            parakeet.prepareIfCached()
+        }
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applySettings() }
         }
@@ -105,6 +109,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let wpm = history.averageWPM() { stats.append("\(wpm) wpm") }
         let streak = history.streakDays()
         if streak > 0 { stats.append(streak == 1 ? "1-day streak" : "\(streak)-day streak") }
+        if SmartWisprSettings.load().engine == .parakeetV3, parakeet.isReady {
+            stats.append(parakeet.lastLatencyMs.map { "Parakeet · \($0) ms" } ?? "Parakeet ready")
+        }
         if !stats.isEmpty {
             let line = NSMenuItem(title: stats.joined(separator: " · "), action: nil, keyEquivalent: "")
             line.isEnabled = false
@@ -178,7 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showSettings() {
         if settingsWindow == nil {
-            let view = SettingsView(permissions: permissions) { [weak self] in
+            let view = SettingsView(permissions: permissions, parakeet: parakeet) { [weak self] in
                 guard let self else { return }
                 self.history.clear()
                 self.overlay.state.wordsToday = 0

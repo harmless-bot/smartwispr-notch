@@ -1,7 +1,28 @@
 import Foundation
 
+/// Speech recognition backend.
+public enum SpeechEngine: String, CaseIterable, Codable, Sendable {
+    case apple
+    case parakeetV3
+
+    public var title: String {
+        switch self {
+        case .apple: "Apple On-Device"
+        case .parakeetV3: "NVIDIA Parakeet v3"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .apple: "Built into macOS · 0 MB"
+        case .parakeetV3: "Neural Engine · ~460 MB · lowest latency"
+        }
+    }
+}
+
 /// User preferences, stored in UserDefaults under `SettingsKey`.
 public struct SmartWisprSettings: Equatable, Sendable {
+    public var engine: SpeechEngine
     public var autoPaste: Bool
     public var cleanup: CleanupMode
     public var voiceCommands: Bool
@@ -16,7 +37,7 @@ public struct SmartWisprSettings: Equatable, Sendable {
     public var replacements: [Replacement]
 
     public static let defaults = SmartWisprSettings(
-        autoPaste: true, cleanup: .light, voiceCommands: true, language: "en-US", showWaveform: true, keepHistory: true,
+        engine: .apple, autoPaste: true, cleanup: .light, voiceCommands: true, language: "en-US", showWaveform: true, keepHistory: true,
         keepNotchVisible: true, soundCues: true, silenceTimeout: 4, replacements: []
     )
 
@@ -28,8 +49,9 @@ public struct SmartWisprSettings: Equatable, Sendable {
         ("hi-IN", "Hindi"), ("es-ES", "Spanish"), ("fr-FR", "French"), ("de-DE", "German"), ("ja-JP", "Japanese"),
     ]
 
-    public init(autoPaste: Bool, cleanup: CleanupMode, voiceCommands: Bool, language: String, showWaveform: Bool, keepHistory: Bool,
+    public init(engine: SpeechEngine = .apple, autoPaste: Bool, cleanup: CleanupMode, voiceCommands: Bool, language: String, showWaveform: Bool, keepHistory: Bool,
                 keepNotchVisible: Bool, soundCues: Bool, silenceTimeout: Int, replacements: [Replacement]) {
+        self.engine = engine
         self.autoPaste = autoPaste
         self.cleanup = cleanup
         self.voiceCommands = voiceCommands
@@ -45,6 +67,7 @@ public struct SmartWisprSettings: Equatable, Sendable {
     public static func load(from defaults: UserDefaults = .standard) -> SmartWisprSettings {
         let fallback = Self.defaults
         return SmartWisprSettings(
+            engine: defaults.string(forKey: SettingsKey.engine).flatMap(SpeechEngine.init(rawValue:)) ?? fallback.engine,
             autoPaste: defaults.object(forKey: SettingsKey.autoPaste) as? Bool ?? fallback.autoPaste,
             cleanup: (defaults.string(forKey: SettingsKey.cleanup)).flatMap(CleanupMode.init(rawValue:)) ?? fallback.cleanup,
             voiceCommands: defaults.object(forKey: SettingsKey.voiceCommands) as? Bool ?? fallback.voiceCommands,
@@ -59,6 +82,7 @@ public struct SmartWisprSettings: Equatable, Sendable {
     }
 
     public func save(to defaults: UserDefaults = .standard) {
+        defaults.set(engine.rawValue, forKey: SettingsKey.engine)
         defaults.set(autoPaste, forKey: SettingsKey.autoPaste)
         defaults.set(cleanup.rawValue, forKey: SettingsKey.cleanup)
         defaults.set(voiceCommands, forKey: SettingsKey.voiceCommands)
@@ -73,6 +97,7 @@ public struct SmartWisprSettings: Equatable, Sendable {
 }
 
 public enum SettingsKey {
+    public static let engine = "speechEngine"
     public static let autoPaste = "autoPaste"
     public static let cleanup = "cleanupMode"
     public static let voiceCommands = "voiceCommands"

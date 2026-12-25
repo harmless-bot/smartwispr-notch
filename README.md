@@ -11,7 +11,7 @@ Recognition runs entirely on your Mac.
 
 [![CI](https://github.com/harmless-bot/smartwispr-notch/actions/workflows/ci.yml/badge.svg)](https://github.com/harmless-bot/smartwispr-notch/actions/workflows/ci.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-7c4dff)
-![Swift](https://img.shields.io/badge/Swift-5.10-f05138)
+![Swift](https://img.shields.io/badge/Swift-6.2-f05138)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 <img src="docs/demo.gif" width="820" alt="SmartWispr: the idle notch expands on hover, listens with a live waveform and transcript, polishes the text, then pastes it into a message">
@@ -22,8 +22,8 @@ Recognition runs entirely on your Mac.
 
 - **It's always there, never in the way.** A tiny resting notch sits beside the camera. Point at it to see today's word count; click it to start talking.
 - **You see what it hears.** Words stream into the notch as you speak. The last few stay dimmed until the recognizer is sure of them.
-- **Private by design.** Apple's on-device speech engine does the work. There are no accounts, servers, or analytics, and audio never leaves your Mac.
-- **Native and light.** Pure Swift and SwiftUI, no Electron and no dependencies. The idle notch doesn't animate, so it costs next to nothing while you aren't dictating.
+- **Private by design.** Choose between Apple's built-in on-device engine (`0 MB`) or **NVIDIA Parakeet v3** running locally on the Apple Neural Engine. No accounts, servers, or analytics — audio never leaves your Mac.
+- **Native and light.** Pure Swift and SwiftUI, no Electron. The idle notch doesn't animate, and with Parakeet v3 loaded on the Neural Engine the app footprint stays around ~100 MB.
 
 <div align="center">
 <img src="docs/notch-closeup.gif" width="800" alt="Close-up of the notch while dictating: glowing microphone, gradient waveform, and a turning rim of light">
@@ -43,7 +43,15 @@ Recognition runs entirely on your Mac.
 | 🔁 **Paste last dictation** | Missed the field? Paste it again from the menu, or click any recent dictation to copy it. |
 | 🔔 **Sound cues** | Soft system sounds when listening starts and when text lands. |
 | 🚀 **Open at login** | One switch in Settings. |
+| ⚡ **Switchable speech engines** | Toggle between **Apple On-Device** (`0 MB`) and **NVIDIA Parakeet v3** (Neural Engine, ~461 MB on disk, lowest latency) in Settings — never blocks dictation while downloading or for non-European locales. |
 | 🌍 **Languages** | English (US, UK, India), Hindi, Spanish, French, German, Japanese. |
+
+### Speech Engines
+
+| Engine | Best For | Disk | Latency | Fallback |
+| --- | --- | --- | --- | --- |
+| **Apple On-Device** *(default)* | Zero download, Hindi & Japanese | `0 MB` | Fast streaming | Built into macOS |
+| **NVIDIA Parakeet v3** *(optional)* | Daily English & 25 European languages | `~461 MB` | Lowest (~100–250 ms ANE) | Auto-routes to Apple if not ready or unsupported locale |
 
 ### Every state, at a glance
 
@@ -61,7 +69,7 @@ Grab the latest `SmartWispr-x.y.z.dmg` from [Releases](https://github.com/harmle
 
 ### Build from source
 
-Needs macOS 14+ and Xcode 15+ (or the Command Line Tools).
+Needs macOS 14+ to run, and Swift 6.2+ / Xcode 26+ to build from source.
 
 ```sh
 git clone https://github.com/harmless-bot/smartwispr-notch.git
@@ -87,6 +95,7 @@ If SmartWispr isn't in the Accessibility list, click **+** under the list, choos
 
 Open them from the menu bar icon → **Settings…** (<kbd>⌘ ,</kbd>).
 
+- **Speech Model:** switch between *Apple On-Device* and *NVIDIA Parakeet v3* (one-click download, pre-warmed on launch, shows measured decode latency in ms, and Remove)
 - **Dictation:** paste or copy only, cleanup level, voice commands, sound cues, silence auto-stop, language
 - **Notch:** keep the idle notch visible (turn it off to show the notch only while dictating), live waveform
 - **Custom words:** heard → typed pairs
@@ -101,7 +110,8 @@ Open them from the menu bar icon → **Settings…** (<kbd>⌘ ,</kbd>).
                          ▼
                   DictationEngine ── AVAudioEngine tap ──▶ levels ──▶ notch waveform & glow
                          │
-                         └──▶ SFSpeechRecognizer (on device) ──▶ live words ──▶ notch transcript
+                         ├──▶ ParakeetService (FluidAudio / ANE, when ready & supported)
+                         └──▶ SFSpeechRecognizer (on-device default & instant fallback)
                                    │ on stop
                                    ▼
                   TranscriptProcessor: voice commands → cleanup → custom words
