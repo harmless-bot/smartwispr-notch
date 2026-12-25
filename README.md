@@ -101,6 +101,18 @@ make install   # release build, copied to /Applications and launched
 
 Other targets: `make run` (debug build), `make test`, `make dmg`.
 
+### SmartNotch mod
+
+Already use SmartNotch? SmartWispr also comes as a mod, `SmartWispr.notchmod`. Its engine is this app run headless (`SmartWispr --notchmod-engine`), so it has every feature above: the Neural Engine models, quick recall and <kbd>⌃⌥V</kbd>, searchable history with Markdown export, the microphone picker, clipboard restore, lowering other audio, and the new notch effects. Its card adds voice ripples, an aurora glow, a 16-band waveform and sparks when text lands. Settings, custom words, models and history are shared with the app.
+
+Download `SmartWispr.notchmod.zip` from the release, unzip it into `~/Library/Application Support/SmartNotch/Modules/`, and restart SmartNotch. Or build and install it from source:
+
+```bash
+make install-notchmod
+```
+
+If you run both the app and the mod, turn off **Global shortcuts** in the mod's settings so only one of them answers <kbd>⌥ Space</kbd>.
+
 ## Permissions
 
 On first launch SmartWispr asks for what it needs, and Settings shows anything still missing:
@@ -167,6 +179,7 @@ swift build
 - **New animations:** voice ripples around the microphone, a drifting aurora glow, sparks on paste, dancing hover bars and staggered recall rows.
 - Fixed a Swift 6 concurrency warning in the model download progress handler.
 - Added a third-party credits section.
+- **SmartNotch mod:** `SmartWispr.notchmod` runs the full SmartWispr engine inside SmartNotch, with a redesigned card (history search and export, recall chips, model and microphone pickers, new animations).
 
 - **Expanded voice commands & live command highlighting** (`2026-12-25` · [`f0f4933`](https://github.com/harmless-bot/smartwispr-notch/commit/f0f4933))
   - Added standalone and trailing voice actions: `press tab` / `next field`, `undo` / `undo that`, `select all`, `copy that`, `paste that`, `delete line` / `clear line`, `scratch all` / `clear all`, and `cancel` / `escape` / `never mind`.

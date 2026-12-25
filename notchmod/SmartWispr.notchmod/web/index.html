@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SmartWispr</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="shell" class="shell" data-state="idle">
+    <div class="aurora" aria-hidden="true"><span></span><span></span></div>
+    <div id="rimSweep" class="rim-sweep" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="tb-left">
+        <button id="orbBtn" class="orb" type="button" title="Start or stop dictation (⌥ Space)">
+          <span class="ring r1" aria-hidden="true"></span>
+          <span class="ring r2" aria-hidden="true"></span>
+          <span class="orb-glow" aria-hidden="true"></span>
+          <svg class="ic ic-mic" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="7" y="2.5" width="6" height="9.5" rx="3" fill="currentColor"/>
+            <path d="M4.5 9.8a5.5 5.5 0 0 0 11 0M10 15.3v2.4M7.4 17.7h5.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <svg class="ic ic-stop" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="5.8" y="5.8" width="8.4" height="8.4" rx="2" fill="currentColor"/>
+          </svg>
+          <svg class="ic ic-spin" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M10 3a7 7 0 1 1-6.6 4.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <svg class="ic ic-check" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path class="check-path" d="M4.8 10.4l3.3 3.4 7.1-7.4" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span id="sparks" class="sparks" aria-hidden="true"></span>
+        </button>
+
+        <div class="tb-title-group">
+          <span class="tb-title">SmartWispr</span>
+          <span id="subtitle" class="tb-sub"><span id="wordsToday">0</span> words today</span>
+        </div>
+      </div>
+
+      <div class="tb-right">
+        <button id="autoPastePill" class="chip-btn active" type="button" title="Paste into the active app">⌘V</button>
+        <button id="recordBtn" class="rec-btn" type="button">
+          <span class="rec-dot"></span>
+          <span id="recordBtnLabel">Dictate</span>
+        </button>
+        <button id="drawerBtn" class="chev-btn" type="button" title="History and settings" aria-expanded="false">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4.2 6.2L8 10L11.8 6.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="errorBar" class="error-bar hidden" role="alert">
+      <span class="err-dot"></span>
+      <span id="errorText" class="err-msg"></span>
+      <button id="dismissErrorBtn" class="err-x" type="button" title="Dismiss">✕</button>
+    </div>
+
+    <!-- Recent dictations: click to paste again (⌃⌥V pastes the last one anywhere) -->
+    <section id="recallRow" class="recall hidden" aria-label="Recent dictations"></section>
+
+    <section id="liveBar" class="live-bar hidden">
+      <div class="lb-left">
+        <span class="lb-dot"></span>
+        <span id="liveStatusText" class="lb-status">Listening</span>
+        <span id="liveTimer" class="lb-meta mono">0:00</span>
+        <span id="liveWpm" class="lb-meta mono hidden">0 wpm</span>
+      </div>
+      <canvas id="waveCanvas" width="256" height="44"></canvas>
+    </section>
+
+    <section id="liveStage" class="live-stage hidden" aria-live="polite">
+      <div id="transcriptBox" class="transcript">
+        <span id="confirmedText" class="t-confirmed"></span><span id="provisionalText" class="t-provisional"></span><span id="liveCaret" class="caret hidden"></span><span id="emptyPrompt" class="t-placeholder">Speak naturally. Release ⌥ Space or click Done to paste.</span>
+      </div>
+
+      <div class="stage-bar">
+        <div class="seg" role="group" aria-label="Cleanup">
+          <button class="seg-btn" data-cleanup="off" type="button">Raw</button>
+          <button class="seg-btn active" data-cleanup="light" type="button">Light</button>
+          <button class="seg-btn" data-cleanup="smart" type="button">Smart</button>
+        </div>
+        <div class="stage-acts">
+          <button id="cancelBtn" class="s-btn s-ghost hidden" type="button">Cancel</button>
+          <button id="copyLiveBtn" class="s-btn" type="button">Copy</button>
+          <button id="pasteLiveBtn" class="s-btn s-primary" type="button">Paste</button>
+          <button id="sendLiveBtn" class="s-btn s-accent" type="button" title="Paste and press Return">Send</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="toastBar" class="toast hidden" role="status">
+      <span class="toast-check">✓</span>
+      <span id="toastText">Pasted</span>
+    </div>
+
+    <section id="studioDrawer" class="drawer hidden">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="history" type="button" role="tab">History</button>
+        <button class="tab" data-tab="settings" type="button" role="tab">Settings</button>
+        <span class="tab-ink" aria-hidden="true"></span>
+      </div>
+
+      <div id="historyPane" class="pane">
+        <div class="h-tools">
+          <label class="search">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.6" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <input id="searchInput" type="search" placeholder="Search dictations or apps" autocomplete="off" spellcheck="false" />
+          </label>
+          <span id="historyCount" class="h-count mono">0</span>
+          <button id="exportBtn" class="h-tool" type="button" title="Copy the list as Markdown">Export</button>
+        </div>
+        <div id="historyList" class="h-list">
+          <div class="h-empty">Hold ⌥ Space anywhere to dictate.</div>
+        </div>
+      </div>
+
+      <div id="settingsPane" class="pane hidden">
+        <div class="row">
+          <span class="row-k">Speech model</span>
+          <select id="modelSelect" class="sel"></select>
+        </div>
+        <div id="modelStatus" class="model-status hidden">
+          <span id="modelStatusText"></span>
+          <span class="bar"><span id="modelBar"></span></span>
+          <button id="downloadBtn" class="h-tool hidden" type="button">Download</button>
+        </div>
+        <div class="row">
+          <span class="row-k">Microphone</span>
+          <select id="micSelect" class="sel"></select>
+        </div>
+        <div class="row">
+          <span class="row-k">Language</span>
+          <select id="langSelect" class="sel">
+            <option value="en-US">English (US)</option>
+            <option value="en-IN">English (India)</option>
+            <option value="en-GB">English (UK)</option>
+            <option value="hi-IN">Hindi</option>
+            <option value="es-ES">Spanish</option>
+            <option value="fr-FR">French</option>
+            <option value="de-DE">German</option>
+            <option value="ja-JP">Japanese</option>
+          </select>
+        </div>
+        <div class="toggles">
+          <button class="tog" data-key="voiceCommands" type="button">Voice commands</button>
+          <button class="tog" data-key="restoreClipboard" type="button">Keep clipboard</button>
+          <button class="tog" data-key="duckAudio" type="button">Lower audio</button>
+          <button class="tog" data-key="perAppStyle" type="button">Per-app style</button>
+          <button class="tog" data-key="learnCorrections" type="button">Learn edits</button>
+          <button class="tog" data-key="soundCues" type="button">Sounds</button>
+        </div>
+        <div class="hint">⌥ Space hold · 2× fn hands-free · ⌃⌥V paste last · Esc cancel</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

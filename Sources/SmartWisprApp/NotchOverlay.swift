@@ -267,7 +267,11 @@ final class LiveNotchOverlayController {
         state.duration = duration
     }
 
+    /// Receives every level update with all 16 bands (the notchmod engine forwards them to its web card).
+    var onLevels: (([Double], Double, Double) -> Void)?
+
     func updateLevels(bands: [Double], level: Double, duration: Double) {
+        onLevels?(bands, level, duration)
         // Downsample 16 bands to the 7 bars in the right wing.
         if bands.count >= 16 {
             let indices = [2, 4, 6, 7, 9, 11, 13]

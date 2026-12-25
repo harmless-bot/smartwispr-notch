@@ -12,7 +12,11 @@ if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.cou
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-if arguments.contains("--demo") {
+if arguments.contains("--notchmod-engine") {
+    let engine = MainActor.assumeIsolated { ModEngine() }
+    MainActor.assumeIsolated { engine.run() }
+    app.run()
+} else if arguments.contains("--demo") {
     let demo = MainActor.assumeIsolated { Demo() }
     MainActor.assumeIsolated { demo.run() }
     app.run()
