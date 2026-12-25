@@ -145,6 +145,30 @@ swift build
 .build/debug/SmartWispr --demo   # plays the scripted dictation from the GIF above
 ```
 
+## Changelog
+
+### Unreleased (`main`)
+
+- **Expanded voice commands & live command highlighting** (`2026-12-25` · [`f0f4933`](https://github.com/harmless-bot/smartwispr-notch/commit/f0f4933))
+  - Added standalone and trailing voice actions: `press tab` / `next field`, `undo` / `undo that`, `select all`, `copy that`, `paste that`, `delete line` / `clear line`, `scratch all` / `clear all`, and `cancel` / `escape` / `never mind`.
+  - Added formatting and inline transforms: `bullet` / `bullet point` / `next bullet`, `ellipsis` / `dot dot dot`, `quote … unquote`, `all caps` / `uppercase`, `capitalize`, parentheses, brackets, quotes, hyphen/dash, slash, `@`, and `#`.
+  - Added live inline command-token highlighting in the notch transcript, color-coded by category (actions in green, edits in orange, formatting in cyan).
+  - Updated unit tests covering the new commands and highlighter (27/27 passing).
+
+- **All v3-family Neural Engine models, storage manager & adaptive memory** (`2026-12-25` · [`b1c4da4`](https://github.com/harmless-bot/smartwispr-notch/commit/b1c4da4))
+  - Added support for **NVIDIA Parakeet Ultra**, **Parakeet Redux**, **Phonon-2**, **Phonon-2.5**, **Bark 3.0 Clean**, and **Bark 3.0 Verbatim** alongside Apple On-Device and Parakeet v3.
+  - Added an Installed Models storage manager in Settings with exact folder sizes, active model switching, cancel in-flight downloads, per-model delete, and **Delete All Models**.
+  - Added trailing and standalone `enter` / `hit enter` / `press enter` / `send it` (pastes text, waits briefly, then presses Return).
+  - Added decode-time hotword boosting via FluidAudio custom vocabulary, on-device post-paste correction watching (`AdaptiveMemory`, auto-promotes repeated edits after 2 hits), and per-app style profiles (`standard`, `casual`, `code`).
+
+- **Switchable NVIDIA Parakeet v3 on Apple Neural Engine** (`2026-12-25` · [`d579413`](https://github.com/harmless-bot/smartwispr-notch/commit/d579413))
+  - Integrated FluidAudio `0.18.8` (ASR-only) to run **NVIDIA Parakeet v3** locally on the Apple Neural Engine.
+  - Added a switchable engine setting between **Apple On-Device** (`0 MB`) and **Parakeet v3** with non-blocking instant fallback while downloading or for non-European locales.
+
+### `v1.0.0` (`2026-12-25` · [`e1b8a13`](https://github.com/harmless-bot/smartwispr-notch/commit/e1b8a13))
+
+- Initial release of SmartWispr: on-device voice dictation in the Mac notch with `⌥ Space` hold-to-talk, `2× fn` hands-free mode, live streaming transcript, liquid animations, custom word replacements, light/smart cleanup, history & stats, menu bar controls, Settings, and GPL-3.0 licensing.
+
 ## Contributing
 
 Issues and pull requests are welcome. Please run `make test` before sending a PR.
