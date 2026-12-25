@@ -33,20 +33,20 @@ Recognition runs entirely on your Mac.
 
 | | |
 | --- | --- |
-| 🎙️ **Hold to talk** | Hold <kbd>⌥ Space</kbd> anywhere, release to paste. |
-| 🙌 **Hands-free** | Double-tap <kbd>fn</kbd> (or click the notch) to start; double-tap again or click **Done** to finish. <kbd>Esc</kbd> cancels. |
-| 🤫 **Auto-stop on silence** | Hands-free dictation finishes on its own after 2, 4 or 8 seconds of quiet. |
-| 📖 **Custom words & hotword boosting** | Teach it names (“smart whisper” → *SmartWispr*). Entries also feed straight into Parakeet's decode-time vocabulary biasing. |
-| 🧠 **On-device self-learning** | Watches the focused field briefly after paste (opt-out in Settings); repeated fixes auto-promote into replacements and decoder hotwords. |
-| 🎯 **Per-app style** | Skips auto-periods in chat apps (Slack, Discord, WhatsApp) and preserves raw casing in terminals and IDEs. |
-| 🗣️ **Voice commands** | Live-highlighted command chips inside the notch: **actions** (`enter` / `send it`, `press tab`, `undo`, `select all`, `copy that`, `paste that`, `delete line`), **editing** (`scratch that`, `scratch all`, `cancel`), and **formatting** (`comma`, `period`, `question mark`, `new line`, `new paragraph`, `bullet`, `ellipsis`, `quote … unquote`, `all caps`, `capitalize`, brackets, parens, hyphen, slash, `@`, `#`). |
-| ✨ **Cleanup** | *Light* removes “um”, “uh” and “you know” and fixes spacing and capitals. *Smart* also ends sentences with a period. |
-| 📊 **Stats** | Words today, speaking speed (wpm) and your daily streak, in the menu bar. |
-| 🔁 **Paste last dictation** | Missed the field? Paste it again from the menu, or click any recent dictation to copy it. |
-| 🔔 **Sound cues** | Soft system sounds when listening starts and when text lands. |
-| 🚀 **Open at login** | One switch in Settings. |
-| ⚡ **Switchable speech engines** | Toggle between **Apple On-Device** (`0 MB`) and **NVIDIA Parakeet v3** (Neural Engine, ~461 MB on disk, lowest latency) in Settings — never blocks dictation while downloading or for non-European locales. |
-| 🌍 **Languages** | English (US, UK, India), Hindi, Spanish, French, German, Japanese. |
+| **Hold to talk** | Hold <kbd>⌥ Space</kbd> anywhere, release to paste. |
+| **Hands-free** | Double-tap <kbd>fn</kbd> (or click the notch) to start; double-tap again or click **Done** to finish. <kbd>Esc</kbd> cancels. |
+| **Auto-stop on silence** | Hands-free dictation finishes on its own after 2, 4 or 8 seconds of quiet. |
+| **Custom words & hotword boosting** | Teach it names (“smart whisper” → *SmartWispr*). Entries also feed straight into Parakeet's decode-time vocabulary biasing. |
+| **On-device self-learning** | Watches the focused field briefly after paste (opt-out in Settings); repeated fixes auto-promote into replacements and decoder hotwords. |
+| **Per-app style** | Skips auto-periods in chat apps (Slack, Discord, WhatsApp) and preserves raw casing in terminals and IDEs. |
+| **Voice commands** | Live-highlighted command chips inside the notch: **actions** (`enter` / `send it`, `press tab`, `undo`, `select all`, `copy that`, `paste that`, `delete line`), **editing** (`scratch that`, `scratch all`, `cancel`), and **formatting** (`comma`, `period`, `question mark`, `new line`, `new paragraph`, `bullet`, `ellipsis`, `quote … unquote`, `all caps`, `capitalize`, brackets, parens, hyphen, slash, `@`, `#`). |
+| **Cleanup** | *Light* removes “um”, “uh” and “you know” and fixes spacing and capitals. *Smart* also ends sentences with a period. |
+| **Stats** | Words today, speaking speed (wpm) and your daily streak, in the menu bar. |
+| **Paste last dictation** | Missed the field? Paste it again from the menu, or click any recent dictation to copy it. |
+| **Sound cues** | Soft system sounds when listening starts and when text lands. |
+| **Open at login** | One switch in Settings. |
+| **Switchable speech engines** | Toggle between **Apple On-Device** (`0 MB`) and **NVIDIA Parakeet v3** (Neural Engine, ~461 MB on disk, lowest latency) in Settings — never blocks dictation while downloading or for non-European locales. |
+| **Languages** | English (US, UK, India), Hindi, Spanish, French, German, Japanese. |
 
 ### Speech Engines
 
