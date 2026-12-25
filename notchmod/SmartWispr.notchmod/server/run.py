@@ -21,37 +21,70 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
 ENGINE_BIN = os.path.join(SERVER_DIR, "smartwispr-engine")
 
-# Mod setting -> engine command. Only settings you have changed are sent, so the
-# SmartWispr app's own choices are kept until you change them here.
+# SmartNotch shows choice options exactly as written, so they're readable labels mapped to engine values here.
+MODEL_IDS = {
+    "Apple On-Device": "apple",
+    "NVIDIA Parakeet v3": "parakeetV3",
+    "NVIDIA Parakeet Ultra": "parakeetUltra",
+    "Parakeet Redux (macOS 15+)": "parakeetRedux",
+    "Phonon-2 · English (macOS 15+)": "phonon2",
+    "Phonon-2.5 (macOS 15+)": "phonon25",
+    "Bark 3 Clean · English (macOS 15+)": "bark3Clean",
+    "Bark 3 Verbatim · English (macOS 15+)": "bark3",
+}
+LANGUAGES = {
+    "English (US)": "en-US", "English (India)": "en-IN", "English (UK)": "en-GB", "Hindi": "hi-IN",
+    "Spanish": "es-ES", "French": "fr-FR", "German": "de-DE", "Japanese": "ja-JP",
+}
+CLEANUP = {"Off": "off", "Light": "light", "Smart": "smart"}
+SILENCE = {"Never": "0", "2 seconds": "2", "4 seconds": "4", "8 seconds": "8"}
+
+
+def mapped(table):
+    # Accepts the label or the raw value (older settings files and the card send raw values).
+    return lambda v: table.get(str(v), str(v))
+
+
+def b64(value):
+    return base64.b64encode(str(value or "").encode("utf-8")).decode("ascii")
+
+
+# Mod setting -> (engine command, how to turn the value into its argument).
 ENGINE_COMMANDS = {
+    "speechModel": ("engine", mapped(MODEL_IDS)),
+    "language": ("lang", mapped(LANGUAGES)),
+    "microphone": ("micname", lambda v: str(v or "").strip()),
+    "micDevice": ("mic", str),
     "autoPaste": ("autopaste", "bool"),
-    "cleanupMode": ("cleanup", "str"),
+    "cleanupMode": ("cleanup", mapped(CLEANUP)),
     "voiceCommands": ("commands", "bool"),
-    "language": ("lang", "str"),
-    "speechModel": ("engine", "str"),
-    "micDevice": ("mic", "str"),
-    "duckAudio": ("duck", "bool"),
-    "restoreClipboard": ("restoreclip", "bool"),
+    "customWords": ("words", b64),
     "perAppStyle": ("perapp", "bool"),
     "learnCorrections": ("learn", "bool"),
+    "restoreClipboard": ("restoreclip", "bool"),
+    "duckAudio": ("duck", "bool"),
+    "silenceTimeout": ("silence", mapped(SILENCE)),
     "soundCues": ("sounds", "bool"),
-    "silenceTimeout": ("silence", "str"),
+    "keepHistory": ("keephistory", "bool"),
     "globalHotkeys": ("hotkeys", "bool"),
 }
 
 DEFAULT_SETTINGS = {
-    "autoPaste": True,
-    "cleanupMode": "light",
-    "voiceCommands": True,
-    "language": "en-US",
-    "speechModel": "apple",
+    "speechModel": "Apple On-Device",
+    "language": "English (US)",
+    "microphone": "",
     "micDevice": "",
-    "duckAudio": True,
-    "restoreClipboard": True,
+    "autoPaste": True,
+    "cleanupMode": "Light",
+    "voiceCommands": True,
+    "customWords": "",
     "perAppStyle": True,
     "learnCorrections": True,
-    "soundCues": True,
-    "silenceTimeout": "4",
+    "restoreClipboard": True,
+    "duckAudio": False,
+    "silenceTimeout": "4 seconds",
+    "soundCues": False,
+    "keepHistory": True,
     "globalHotkeys": True,
     "showLiveWaveform": True,
 }
@@ -109,7 +142,7 @@ class Bridge:
                 continue
             name, kind = ENGINE_COMMANDS[key]
             value = self.settings.get(key)
-            arg = ("1" if as_bool(value) else "0") if kind == "bool" else str(value)
+            arg = ("1" if as_bool(value) else "0") if kind == "bool" else kind(value)
             self.send(f"{name}:{arg}")
 
     def update_settings(self, patch):
@@ -135,7 +168,9 @@ class Bridge:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
         )
         threading.Thread(target=self._read_engine, args=(self.proc,), daemon=True).start()
-        self._push_settings(sorted(self.changed))
+        # The mod keeps its own settings, so all of them are sent (a card-picked mic only if one was picked).
+        keys = [k for k in ENGINE_COMMANDS if k != "micDevice" or "micDevice" in self.changed]
+        self._push_settings(keys)
 
     def send(self, command):
         with self.proc_lock:
@@ -222,6 +257,15 @@ class Bridge:
         with self.lock:
             if q in self.subscribers:
                 self.subscribers.remove(q)
+
+    def reload_settings(self):
+        """SmartNotch writes its settings file when you change a setting; apply what changed."""
+        before = dict(self.settings)
+        self._load_settings_file()
+        changed = [k for k in DEFAULT_SETTINGS if self.settings.get(k) != before.get(k)]
+        if changed:
+            self._push_settings(changed)
+            self.broadcast({"type": "settings", "settings": dict(self.settings)})
 
     def snapshot(self):
         with self.lock:
@@ -396,6 +440,20 @@ def make_handler(bridge, web_dir):
     return Handler
 
 
+def watch_settings(bridge):
+    path = bridge.settings_file
+    last = None
+    while path:
+        try:
+            mtime = os.path.getmtime(path)
+            if last is not None and mtime != last:
+                bridge.reload_settings()
+            last = mtime
+        except OSError:
+            pass
+        time.sleep(1)
+
+
 def watch_parent(bridge, server):
     ppid = os.environ.get("NOTCHMOD_PARENT_PID", "")
     if not ppid.isdigit():
@@ -427,6 +485,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     threading.Thread(target=watch_parent, args=(bridge, server), daemon=True).start()
+    threading.Thread(target=watch_settings, args=(bridge,), daemon=True).start()
     server.serve_forever()
 
 

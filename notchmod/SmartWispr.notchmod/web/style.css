@@ -550,3 +550,6 @@ html, body {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   .aurora { display: none; }
 }
+
+/* Inside SmartNotch: flat black like its other cards, no app-style aurora behind the content. */
+html.in-notch .aurora { display: none; }

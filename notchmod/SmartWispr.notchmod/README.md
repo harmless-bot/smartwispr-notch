@@ -1,15 +1,13 @@
 # SmartWispr for SmartNotch
 
-SmartWispr voice dictation as a SmartNotch mod. The engine inside is the SmartWispr app itself, so the mod has every feature of SmartWispr 1.1.0:
+SmartWispr voice dictation built into SmartNotch. The engine is the SmartWispr app's own, but it opens no window of its own: dictation shows inside SmartNotch's notch.
 
-- **Speech models:** Apple On-Device, or one of 7 Neural Engine models (NVIDIA Parakeet v3, Parakeet Ultra and Redux, Phonon, Bark), chosen and downloaded from the card's Settings tab.
-- **Live transcript** in the card and in the notch, with voice ripples, a drifting aurora glow, a 16-band waveform and sparks when text lands.
-- **Quick recall:** your last three dictations sit under the title bar; click one to paste it again. <kbd>⌃⌥V</kbd> pastes the last one anywhere.
-- **History:** search by text or app, copy, paste again, delete, or copy the list as Markdown.
-- **Microphone picker**, **keep my clipboard after pasting** and **lower other audio while dictating**.
-- **Voice commands**, cleanup levels, per-app style and learning from your edits.
+- **In the notch:** hold <kbd>⌥ Space</kbd> and SmartNotch's notch shows your words and a timer as you speak, then “Pasted into Notes · 12 words” when the text lands. It is a SmartNotch live activity, drawn by SmartNotch itself, with no extra panel on top and no sounds unless you turn on **Sound cues**.
+- **Every option in SmartNotch's settings:** speech model, language, microphone, paste or copy, cleanup, voice commands, custom words, per-app style, learning from your edits, clipboard restore, audio ducking, hands-free silence timeout, sound cues, history and shortcuts. Changes apply immediately.
+- **Speech models:** Apple On-Device, or one of 7 Neural Engine models (NVIDIA Parakeet v3, Parakeet Ultra and Redux, Phonon, Bark). Pick one in settings and it downloads on its own; dictation uses Apple On-Device until it finishes.
+- **The card** follows SmartNotch's accent color: quick recall of your last three dictations, a live waveform, and history you can search, paste again, delete or copy as Markdown. <kbd>⌃⌥V</kbd> pastes the last one anywhere.
 
-Settings, custom words, learned corrections, downloaded models and history are shared with the SmartWispr app. If you also run the app, turn off **Global shortcuts** in the mod's settings so the two don't both answer <kbd>⌥ Space</kbd>.
+The mod keeps its own settings. History and downloaded models are shared with the SmartWispr app. If you also run the app, turn off **Global shortcuts** in the mod's settings so the two don't both answer <kbd>⌥ Space</kbd>.
 
 ## Install
 

@@ -127,6 +127,8 @@ final class LiveNotchOverlayController {
     private(set) var keepVisible = false
     /// Off only for the scripted demo, which sets hover itself.
     var tracksMouse = true
+    /// On in the SmartNotch mod: state updates still happen, but no window is ever shown.
+    var headless = false
 
     private func ensurePanel() {
         if panel != nil { return }
@@ -189,6 +191,8 @@ final class LiveNotchOverlayController {
     }
 
     private func present() {
+        // In the SmartNotch mod, SmartNotch's own notch shows dictation; this panel never appears.
+        if headless { return }
         ensurePanel()
         position()
         panel?.orderFrontRegardless()

@@ -3,18 +3,44 @@
   "id": "smartwispr",
   "name": "SmartWispr",
   "version": "1.1.0",
-  "description": "SmartWispr voice dictation inside SmartNotch: Neural Engine speech models, live transcript with voice ripples, quick recall, searchable history, microphone picker, and paste into any app.",
+  "description": "SmartWispr voice dictation built into SmartNotch: your words stream live inside the notch, with Neural Engine speech models, quick recall, searchable history and paste into any app.",
   "author": "harmless-bot",
   "license": "GPL-3.0",
   "homepage": "https://github.com/harmless-bot/smartwispr-notch",
-  "tags": ["voice", "dictation", "speech", "transcription", "parakeet", "notch"],
+  "tags": [
+    "voice",
+    "dictation",
+    "speech",
+    "transcription",
+    "parakeet",
+    "notch"
+  ],
   "icon": "waveform",
   "minAppVersion": "2.3.559",
-  "provides": ["card", "actions"],
-  "surfaces": ["pill", "liveActivity", "mediumActivity", "expanded"],
-  "preferredSize": { "width": 416, "height": 260 },
-  "permissions": ["clipboard", "notifications", "accessibility"],
-  "events": ["settings", "visible", "geometry", "theme"],
+  "provides": [
+    "card",
+    "actions"
+  ],
+  "surfaces": [
+    "pill",
+    "liveActivity",
+    "mediumActivity",
+    "expanded"
+  ],
+  "preferredSize": {
+    "width": 416,
+    "height": 260
+  },
+  "permissions": [
+    "clipboard",
+    "accessibility"
+  ],
+  "events": [
+    "settings",
+    "visible",
+    "geometry",
+    "theme"
+  ],
   "card": {
     "entry": "",
     "title": "SmartWispr",
@@ -25,41 +51,193 @@
   },
   "server": {
     "executable": "server/run.py",
-    "arguments": ["--port", "{port}", "--data", "{userData}", "--web", "{module}/web"],
-    "portRange": [52200, 52299],
+    "arguments": [
+      "--port",
+      "{port}",
+      "--data",
+      "{userData}",
+      "--web",
+      "{module}/web"
+    ],
+    "portRange": [
+      52200,
+      52299
+    ],
     "readyPath": "healthz",
     "readyTimeoutSeconds": 15
   },
   "settings": [
-    { "key": "autoPaste", "title": "Paste into the active app", "type": "bool", "default": true,
-      "help": "Pastes finished text where you're typing. Turn it off to copy only." },
-    { "key": "cleanupMode", "title": "Cleanup", "type": "choice", "options": ["off", "light", "smart"], "default": "light",
-      "help": "Light removes “um” and “uh” and fixes spacing. Smart also ends sentences with a period." },
-    { "key": "voiceCommands", "title": "Voice commands", "type": "bool", "default": true,
-      "help": "“comma”, “new line”, “scratch that”, “send it”, “press tab”, “all caps” and more." },
-    { "key": "language", "title": "Language", "type": "choice",
-      "options": ["en-US", "en-IN", "en-GB", "hi-IN", "es-ES", "fr-FR", "de-DE", "ja-JP"], "default": "en-US",
-      "help": "The language you dictate in." },
-    { "key": "restoreClipboard", "title": "Keep my clipboard after pasting", "type": "bool", "default": true,
-      "help": "Puts back what you had copied once the dictation is pasted." },
-    { "key": "duckAudio", "title": "Lower other audio while dictating", "type": "bool", "default": true,
-      "help": "Music and videos drop to 30% while you talk." },
-    { "key": "perAppStyle", "title": "Adapt style per app", "type": "bool", "default": true,
-      "help": "No auto-periods in chat apps; raw casing in terminals and code editors." },
-    { "key": "learnCorrections", "title": "Learn from my edits", "type": "bool", "default": true,
-      "help": "Repeated fixes you make after a paste become custom words. Stays on this Mac." },
-    { "key": "soundCues", "title": "Sound cues", "type": "bool", "default": true,
-      "help": "Soft sounds when listening starts and when text lands." },
-    { "key": "silenceTimeout", "title": "Hands-free stops after silence", "type": "choice", "options": ["0", "2", "4", "8"], "default": "4",
-      "help": "Seconds of quiet before hands-free dictation finishes. 0 means never." },
-    { "key": "globalHotkeys", "title": "Global shortcuts", "type": "bool", "default": true,
-      "help": "⌥ Space hold, double-tap fn, ⌃⌥V paste last, Esc cancel. Turn off if the SmartWispr app is also running." },
-    { "key": "showLiveWaveform", "title": "Live waveform", "type": "bool", "default": true,
-      "help": "Animates the 16-band waveform while you dictate. Uses no CPU when idle." }
+    {
+      "key": "speechModel",
+      "title": "Speech model",
+      "type": "choice",
+      "default": "Apple On-Device",
+      "help": "Apple On-Device needs no download. Neural Engine models download (~220–630 MB) when you pick one, and dictation uses Apple On-Device until the download finishes.",
+      "options": [
+        "Apple On-Device",
+        "NVIDIA Parakeet v3",
+        "NVIDIA Parakeet Ultra",
+        "Parakeet Redux (macOS 15+)",
+        "Phonon-2 · English (macOS 15+)",
+        "Phonon-2.5 (macOS 15+)",
+        "Bark 3 Clean · English (macOS 15+)",
+        "Bark 3 Verbatim · English (macOS 15+)"
+      ]
+    },
+    {
+      "key": "language",
+      "title": "Language",
+      "type": "choice",
+      "default": "English (US)",
+      "help": "The language you dictate in. Hindi and Japanese always use Apple On-Device.",
+      "options": [
+        "English (US)",
+        "English (India)",
+        "English (UK)",
+        "Hindi",
+        "Spanish",
+        "French",
+        "German",
+        "Japanese"
+      ]
+    },
+    {
+      "key": "microphone",
+      "title": "Microphone",
+      "type": "text",
+      "default": "",
+      "help": "Leave empty for the system default, or type part of the mic's name, such as AirPods or USB."
+    },
+    {
+      "key": "autoPaste",
+      "title": "Paste into the active app",
+      "type": "bool",
+      "default": true,
+      "help": "Pastes finished text where you're typing. Off copies it instead."
+    },
+    {
+      "key": "cleanupMode",
+      "title": "Cleanup",
+      "type": "choice",
+      "default": "Light",
+      "help": "Light removes “um” and “uh” and fixes spacing. Smart also ends sentences with a period.",
+      "options": [
+        "Off",
+        "Light",
+        "Smart"
+      ]
+    },
+    {
+      "key": "voiceCommands",
+      "title": "Voice commands",
+      "type": "bool",
+      "default": true,
+      "help": "“comma”, “new line”, “scratch that”, “send it”, “press tab”, “all caps” and more."
+    },
+    {
+      "key": "customWords",
+      "title": "Custom words",
+      "type": "text",
+      "default": "",
+      "help": "Fix words it mishears, as heard = typed pairs separated by semicolons. Example: smart whisper = SmartWispr; jira = Jira"
+    },
+    {
+      "key": "perAppStyle",
+      "title": "Adapt style per app",
+      "type": "bool",
+      "default": true,
+      "help": "No auto-periods in chat apps; raw casing in terminals and code editors."
+    },
+    {
+      "key": "learnCorrections",
+      "title": "Learn from my edits",
+      "type": "bool",
+      "default": true,
+      "help": "Fixes you make right after a paste are learned as custom words. Stays on this Mac."
+    },
+    {
+      "key": "restoreClipboard",
+      "title": "Keep my clipboard after pasting",
+      "type": "bool",
+      "default": true,
+      "help": "Puts back what you had copied once the dictation is pasted."
+    },
+    {
+      "key": "duckAudio",
+      "title": "Lower other audio while dictating",
+      "type": "bool",
+      "default": false,
+      "help": "Music and videos drop to 30% while you talk. SmartNotch shows its volume popup when this changes the volume."
+    },
+    {
+      "key": "silenceTimeout",
+      "title": "Hands-free stops after silence",
+      "type": "choice",
+      "default": "4 seconds",
+      "help": "How long hands-free dictation waits in silence before it finishes.",
+      "options": [
+        "Never",
+        "2 seconds",
+        "4 seconds",
+        "8 seconds"
+      ]
+    },
+    {
+      "key": "soundCues",
+      "title": "Sound cues",
+      "type": "bool",
+      "default": false,
+      "help": "Plays a sound when listening starts and when text lands."
+    },
+    {
+      "key": "keepHistory",
+      "title": "Keep history",
+      "type": "bool",
+      "default": true,
+      "help": "Saves dictations on this Mac for recall and search."
+    },
+    {
+      "key": "globalHotkeys",
+      "title": "Global shortcuts",
+      "type": "bool",
+      "default": true,
+      "help": "⌥ Space hold to talk, double-tap fn for hands-free, ⌃⌥V paste last, Esc cancel. Turn off if the SmartWispr app is also running."
+    },
+    {
+      "key": "showLiveWaveform",
+      "title": "Live waveform in the card",
+      "type": "bool",
+      "default": true,
+      "help": "Animates the waveform in the expanded card while you dictate."
+    }
   ],
   "actions": [
-    { "id": "toggle-dictation", "title": "Start / Stop Dictation", "icon": "mic.fill", "run": { "type": "http", "path": "api/toggle" } },
-    { "id": "paste-last", "title": "Paste Last Dictation", "icon": "arrow.uturn.left", "run": { "type": "http", "path": "api/paste-last" } },
-    { "id": "copy-last", "title": "Copy Last Dictation", "icon": "doc.on.doc", "run": { "type": "http", "path": "api/copy-last" } }
+    {
+      "id": "toggle-dictation",
+      "title": "Start / Stop Dictation",
+      "icon": "mic.fill",
+      "run": {
+        "type": "http",
+        "path": "api/toggle"
+      }
+    },
+    {
+      "id": "paste-last",
+      "title": "Paste Last Dictation",
+      "icon": "arrow.uturn.left",
+      "run": {
+        "type": "http",
+        "path": "api/paste-last"
+      }
+    },
+    {
+      "id": "copy-last",
+      "title": "Copy Last Dictation",
+      "icon": "doc.on.doc",
+      "run": {
+        "type": "http",
+        "path": "api/copy-last"
+      }
+    }
   ]
 }

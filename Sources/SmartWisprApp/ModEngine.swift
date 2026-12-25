@@ -6,28 +6,30 @@ import SmartWisprCore
 ///
 /// It reads one command per line on stdin and writes one JSON event per line on stdout. Dictation itself is the
 /// same engine as the app: the same speech models, voice commands, adaptive memory, microphone choice, audio
-/// ducking, clipboard restore and notch animations. Settings and history are shared with the SmartWispr app.
+/// ducking and clipboard restore. It draws no window of its own: dictation shows as a live activity inside
+/// SmartNotch's notch. The mod keeps its own settings (from SmartNotch); history and models are shared.
 @MainActor
 final class ModEngine {
-    static let suite = "com.smartwispr.app"
-
     private let overlay = LiveNotchOverlayController()
     private let parakeet = ParakeetService()
     private let memoryStore = AdaptiveMemoryStore()
     private let history = HistoryStore()
     private let hotkeys = GlobalHotkeyMonitor()
-    private let shared = UserDefaults(suiteName: ModEngine.suite) ?? .standard
+    /// The mod's own settings, separate from the SmartWispr app's.
+    private let shared = UserDefaults.standard
+    private let activity = NotchActivity()
+    private var resultShown = false
+    private var tick: Timer?
     private var engine: DictationEngine!
     private var watchers = Set<AnyCancellable>()
     private var startTime = Date()
     private var hotkeysEnabled = true
 
     func run() {
-        // Read the app's settings, so custom words, model choice and microphone carry over.
-        UserDefaults.standard.addSuite(named: Self.suite)
-
         engine = DictationEngine(overlay: overlay, parakeet: parakeet, memoryStore: memoryStore)
+        overlay.headless = true
         overlay.setKeepVisible(false)
+        activity.connect()
         overlay.state.onStop = { [weak self] in self?.engine.stop() }
         overlay.state.onCancel = { [weak self] in self?.engine.cancel() }
         overlay.state.onRecall = { [weak self] text in self?.paste(text, pressReturn: false) }
@@ -106,17 +108,41 @@ final class ModEngine {
         case "commands": shared.set(value == "1", forKey: SettingsKey.voiceCommands)
         case "autopaste": shared.set(value == "1", forKey: SettingsKey.autoPaste)
         case "mic": shared.set(value, forKey: SettingsKey.inputDeviceUID)
+        case "micname":
+            // Matched by name, so a typed "AirPods" or "USB" finds the device. Empty means the system default.
+            let wanted = value.trimmingCharacters(in: .whitespaces).lowercased()
+            let match = wanted.isEmpty || wanted == "system default" ? nil
+                : AudioSystem.inputDevices().first { $0.name.lowercased().contains(wanted) }
+            shared.set(match?.uid ?? "", forKey: SettingsKey.inputDeviceUID)
+            emitDevices()
+        case "words":
+            // "heard = typed" pairs separated by semicolons or new lines.
+            let text = decode(value) ?? ""
+            let pairs = text.split(whereSeparator: { $0 == ";" || $0 == "\n" }).compactMap { item -> Replacement? in
+                let parts = item.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+                return Replacement(spoken: parts[0], written: parts[1])
+            }
+            shared.set(Replacement.encodeList(pairs), forKey: SettingsKey.replacements)
         case "duck": shared.set(value == "1", forKey: SettingsKey.duckAudio)
         case "restoreclip": shared.set(value == "1", forKey: SettingsKey.restoreClipboard)
         case "perapp": shared.set(value == "1", forKey: SettingsKey.perAppStyle)
         case "learn": shared.set(value == "1", forKey: SettingsKey.learnCorrections)
         case "sounds": shared.set(value == "1", forKey: SettingsKey.soundCues)
+        case "keephistory": shared.set(value == "1", forKey: SettingsKey.keepHistory)
         case "waveform": shared.set(value == "1", forKey: SettingsKey.showWaveform)
         case "silence": shared.set(Int(value) ?? 4, forKey: SettingsKey.silenceTimeout)
         case "engine":
             guard let choice = SpeechEngine(rawValue: value) else { return }
             shared.set(choice.rawValue, forKey: SettingsKey.engine)
-            if choice == .apple { parakeet.unload() } else { parakeet.prepareIfCached(for: choice) }
+            if choice == .apple {
+                parakeet.unload()
+            } else if ParakeetService.isModelOnDisk(for: choice) {
+                parakeet.prepareIfCached(for: choice)
+            } else if ParakeetService.isSupportedOnCurrentOS(choice) {
+                // Picked in SmartNotch's settings: start the download right away.
+                parakeet.downloadAndPrepare(for: choice)
+            }
             emitModels()
         default: break
         }
@@ -149,12 +175,30 @@ final class ModEngine {
             switch phase {
             case .listening:
                 self.startTime = Date()
+                self.resultShown = false
+                self.activity.show(.listening(text: "", duration: 0))
+                // Refresh every second so the words and clock stay in the notch, even through pauses.
+                self.tick?.invalidate()
+                self.tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, state.phase == .listening else { return }
+                        self.activity.show(.listening(text: state.confirmed + state.provisional,
+                                                      duration: Date().timeIntervalSince(self.startTime)))
+                    }
+                }
                 emit(["type": "status", "state": "listening", "app": state.targetApp, "handsFree": state.isHandsFree])
             case .transcribing:
+                self.tick?.invalidate()
+                self.activity.show(.polishing(text: state.confirmed + state.provisional))
                 emit(["type": "status", "state": "transcribing"])
             case .error(let message):
+                self.resultShown = true
+                self.activity.show(.error(message))
                 emit(["type": "status", "state": "error", "message": message])
             case .hidden, .idle:
+                self.tick?.invalidate()
+                // After Pasted or an error the activity dismisses itself on a timer; otherwise (cancel) right away.
+                if !self.resultShown { self.activity.dismiss() }
                 emit(["type": "status", "state": "idle"])
             case .pasted, .copied:
                 break
@@ -166,6 +210,7 @@ final class ModEngine {
             .sink { [weak self] confirmed, provisional in
                 guard let self, state.phase == .listening else { return }
                 let duration = state.duration
+                self.activity.show(.listening(text: confirmed + provisional, duration: Date().timeIntervalSince(self.startTime)))
                 emit([
                     "type": "partial",
                     "confirmed": confirmed,
@@ -185,6 +230,8 @@ final class ModEngine {
         var pasted = false
         var sendReturn = false
         if case .pasted(_, _, let sent) = overlay.state.phase { pasted = true; sendReturn = sent }
+        resultShown = true
+        activity.show(pasted ? .pasted(app: record.app, words: words) : .copied(words: words))
         let settings = SmartWisprSettings.load()
         emit([
             "type": "final",
@@ -211,7 +258,14 @@ final class ModEngine {
                 let changeCount = NSPasteboard.general.changeCount
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { clipboard.restore(ifUnchangedSince: changeCount) }
             }
-            if ok { self.overlay.flashPasted(text: text) } else { Paste.copy(text) }
+            let words = text.split(whereSeparator: \.isWhitespace).count
+            self.resultShown = true
+            if ok {
+                self.activity.show(.pasted(app: Paste.frontmostAppName(), words: words))
+            } else {
+                Paste.copy(text)
+                self.activity.show(.copied(words: words))
+            }
             emit(["type": "pasted", "ok": ok, "sendReturn": pressReturn, "app": Paste.frontmostAppName()])
         }
     }

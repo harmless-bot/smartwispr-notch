@@ -150,9 +150,10 @@
 
     const s = app.settings;
     $("autoPastePill").classList.toggle("active", Boolean(s.autoPaste));
-    document.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.cleanup === (s.cleanupMode || "light")));
+    document.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.cleanup === fromLabel("cleanupMode", s.cleanupMode || "Light")));
     document.querySelectorAll(".tog").forEach((b) => b.classList.toggle("active", s[b.dataset.key] !== false && s[b.dataset.key] !== "false"));
-    if (s.language && $("langSelect").value !== s.language) $("langSelect").value = s.language;
+    const lang = fromLabel("language", s.language || "English (US)");
+    if ($("langSelect").value !== lang) $("langSelect").value = lang;
     $("wordsToday").textContent = app.wordsToday.toLocaleString();
     ensureWaveform();
     reportHeight();
@@ -292,12 +293,29 @@
     toast(sendReturn ? "Pasted and sent" : "Pasted");
   }
 
+  // SmartNotch's settings show readable labels; the card works with raw values. Translate when saving.
+  const LABELS = {
+    speechModel: { apple: "Apple On-Device", parakeetV3: "NVIDIA Parakeet v3", parakeetUltra: "NVIDIA Parakeet Ultra",
+      parakeetRedux: "Parakeet Redux (macOS 15+)", phonon2: "Phonon-2 · English (macOS 15+)", phonon25: "Phonon-2.5 (macOS 15+)",
+      bark3Clean: "Bark 3 Clean · English (macOS 15+)", bark3: "Bark 3 Verbatim · English (macOS 15+)" },
+    language: { "en-US": "English (US)", "en-IN": "English (India)", "en-GB": "English (UK)", "hi-IN": "Hindi",
+      "es-ES": "Spanish", "fr-FR": "French", "de-DE": "German", "ja-JP": "Japanese" },
+    cleanupMode: { off: "Off", light: "Light", smart: "Smart" },
+  };
+  const toLabel = (k, v) => LABELS[k]?.[v] ?? v;
+  const fromLabel = (k, v) => {
+    const table = LABELS[k];
+    if (!table) return v;
+    return Object.keys(table).find((raw) => table[raw] === v) ?? v;
+  };
+
   async function updateSettings(patch) {
-    Object.assign(app.settings, patch);
+    const labelled = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, toLabel(k, v)]));
+    Object.assign(app.settings, labelled);
     render();
-    await post("/api/settings", patch);
+    await post("/api/settings", labelled);
     if (window.notch?.settings?.set) {
-      for (const [k, v] of Object.entries(patch)) { try { await window.notch.settings.set(k, v); } catch {} }
+      for (const [k, v] of Object.entries(labelled)) { try { await window.notch.settings.set(k, v); } catch {} }
     }
   }
 
@@ -434,6 +452,20 @@
   $("sendLiveBtn").addEventListener("click", () => paste(live(), true));
 
   if (window.notch?.on) {
+    document.documentElement.classList.add("in-notch");
+    // Follow SmartNotch's own accent, so the card looks like part of the notch rather than a separate app.
+    const applyTheme = (t) => {
+      const hex = t && (t.accentColorHex || t.accent);
+      if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return;
+      const root = document.documentElement.style;
+      root.setProperty("--violet", hex);
+      root.setProperty("--violet-soft", `color-mix(in srgb, ${hex} 55%, white)`);
+    };
+    try {
+      const t = typeof window.notch.theme === "function" ? window.notch.theme() : window.notch.theme;
+      Promise.resolve(t).then(applyTheme).catch(() => {});
+    } catch {}
+    window.notch.on("theme", applyTheme);
     window.notch.on("visible", (vis) => { app.visible = Boolean(vis); ensureWaveform(); if (vis) reportHeight(); });
     window.notch.on("settings", (vals) => {
       if (vals && typeof vals === "object") { Object.assign(app.settings, vals); post("/api/settings", vals); render(); }
