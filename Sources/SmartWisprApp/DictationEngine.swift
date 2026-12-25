@@ -1,0 +1,334 @@
+import Accelerate
+import AppKit
+import AVFoundation
+import SmartWisprCore
+import Speech
+
+/// Live on-device speech recognition: captures the microphone, streams partial text to the notch,
+/// and pastes the cleaned transcript when dictation stops.
+final class DictationEngine {
+    private var audioEngine: AVAudioEngine?
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+
+    private var isListening = false
+    private var isStopping = false
+    private var isHandsFree = false
+    private var startTime: Date?
+    private var lastLevelUpdate: TimeInterval = 0
+    private var latestRawText = ""
+    private var smoothedBands = [Float](repeating: 0.08, count: 16)
+    private var settings = SmartWisprSettings.defaults
+    /// Uptime of the last moment the microphone heard speech, for auto-stop on silence.
+    private var lastVoiceTime: TimeInterval = 0
+
+    private let queue = DispatchQueue(label: "app.smartwispr.engine")
+    private let overlay: LiveNotchOverlayController
+
+    /// Called on the main queue after each finished dictation that produced text.
+    var onFinished: ((DictationRecord) -> Void)?
+    /// Called on the main queue when listening starts or stops.
+    var onActiveChange: ((Bool) -> Void)?
+
+    init(overlay: LiveNotchOverlayController) {
+        self.overlay = overlay
+    }
+
+    var active: Bool { queue.sync { isListening || isStopping } }
+
+    func start(handsFree: Bool = false) {
+        queue.async { [weak self] in
+            guard let self, !self.isListening, !self.isStopping else { return }
+            self.isHandsFree = handsFree
+            self.settings = SmartWisprSettings.load()
+
+            switch SFSpeechRecognizer.authorizationStatus() {
+            case .authorized:
+                self.requestMicrophone()
+            case .notDetermined:
+                SFSpeechRecognizer.requestAuthorization { [weak self] status in
+                    guard let self else { return }
+                    if status == .authorized {
+                        self.queue.async { self.requestMicrophone() }
+                    } else {
+                        self.fail("Turn on Speech Recognition for SmartWispr in System Settings.")
+                    }
+                }
+            default:
+                self.fail("Turn on Speech Recognition for SmartWispr in System Settings.")
+            }
+        }
+    }
+
+    private func requestMicrophone() {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            beginCapture()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                guard let self else { return }
+                if granted {
+                    self.queue.async { self.beginCapture() }
+                } else {
+                    self.fail("Turn on Microphone access for SmartWispr in System Settings.")
+                }
+            }
+        default:
+            fail("Turn on Microphone access for SmartWispr in System Settings.")
+        }
+    }
+
+    private func beginCapture() {
+        cleanupSession()
+
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: settings.language)), recognizer.isAvailable else {
+            fail("Speech recognition isn't available for \(settings.language).")
+            return
+        }
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+        request.addsPunctuation = true
+        recognitionRequest = request
+
+        let engine = AVAudioEngine()
+        audioEngine = engine
+        let inputNode = engine.inputNode
+        let format = inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            cleanupSession()
+            fail("No microphone found.")
+            return
+        }
+
+        latestRawText = ""
+        smoothedBands = [Float](repeating: 0.08, count: 16)
+        startTime = Date()
+        lastVoiceTime = ProcessInfo.processInfo.systemUptime
+        isListening = true
+        isStopping = false
+
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            guard let self else { return }
+            self.recognitionRequest?.append(buffer)
+            self.processAudioLevels(buffer)
+        }
+
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            cleanupSession()
+            fail("Microphone error: \(error.localizedDescription)")
+            return
+        }
+
+        let app = Paste.frontmostAppName()
+        let handsFree = isHandsFree
+        let showWaveform = settings.showWaveform
+        let sounds = settings.soundCues
+        DispatchQueue.main.async {
+            if sounds { Sound.play(.start) }
+            self.overlay.showListening(handsFree: handsFree, app: app, showWaveform: showWaveform)
+            self.onActiveChange?(true)
+        }
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let self else { return }
+            self.queue.async { self.handle(result: result, error: error) }
+        }
+    }
+
+    private func handle(result: SFSpeechRecognitionResult?, error: Error?) {
+        if let result {
+            let transcript = result.bestTranscription.formattedString
+            latestRawText = transcript
+            let parts = TranscriptProcessor.splitPartial(transcript, isFinal: result.isFinal)
+            let words = transcript.split(separator: " ").count
+            let elapsed = (Date().timeIntervalSince(startTime ?? Date()) * 10).rounded() / 10
+            DispatchQueue.main.async {
+                self.overlay.updatePartial(confirmed: parts.confirmed, provisional: parts.provisional, words: words, duration: elapsed)
+            }
+            if result.isFinal {
+                finalizeSession(cancelled: false)
+                return
+            }
+        }
+
+        guard let error else { return }
+        if isStopping {
+            finalizeSession(cancelled: false)
+        } else if isListening {
+            let code = (error as NSError).code
+            // 216: request cancelled, 1110: no speech detected. Both end the session normally.
+            if code == 216 || code == 1110 {
+                finalizeSession(cancelled: false)
+            } else {
+                cleanupSession()
+                fail(error.localizedDescription)
+            }
+        }
+    }
+
+    private func processAudioLevels(_ buffer: AVAudioPCMBuffer) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastLevelUpdate >= 0.04 else { return }
+        lastLevelUpdate = now
+
+        guard let channel = buffer.floatChannelData?[0] else { return }
+        let frameCount = Int(buffer.frameLength)
+        guard frameCount > 0 else { return }
+
+        var rms: Float = 0
+        vDSP_rmsqv(channel, 1, &rms, vDSP_Length(frameCount))
+        let overall = min(1, max(0, rms * 14))
+
+        let bandCount = 16
+        let chunk = max(1, frameCount / bandCount)
+        var bands = [Double]()
+        bands.reserveCapacity(bandCount)
+        for index in 0..<bandCount {
+            let offset = index * chunk
+            let length = min(chunk, frameCount - offset)
+            var sliceRMS: Float = 0
+            if length > 0 {
+                vDSP_rmsqv(channel.advanced(by: offset), 1, &sliceRMS, vDSP_Length(length))
+            }
+            let weight = 1 - abs(Float(index) - 7.5) / 7.5 * 0.38
+            let target = min(1, max(0.08, sliceRMS * 16 * weight + overall * 0.28 * weight))
+            let previous = smoothedBands[index]
+            let smooth = target > previous ? previous * 0.3 + target * 0.7 : previous * 0.65 + target * 0.35
+            smoothedBands[index] = smooth
+            bands.append(Double(smooth))
+        }
+
+        let elapsed = (Date().timeIntervalSince(startTime ?? Date()) * 10).rounded() / 10
+        let level = Double(overall)
+        DispatchQueue.main.async { [weak self] in
+            self?.overlay.updateLevels(bands: bands, level: level, duration: elapsed)
+        }
+        queue.async { [weak self] in self?.checkSilence(level: level, now: now) }
+    }
+
+    /// In hands-free mode, finishes on its own after `silenceTimeout` seconds without speech
+    /// once something has been said (or after a longer wait if nothing ever was).
+    private func checkSilence(level: Double, now: TimeInterval) {
+        guard isListening, !isStopping else { return }
+        if level > 0.09 { lastVoiceTime = now }
+        guard isHandsFree, settings.silenceTimeout > 0 else { return }
+        let quiet = now - lastVoiceTime
+        let limit = Double(settings.silenceTimeout) + (latestRawText.isEmpty ? 6 : 0)
+        if quiet >= limit { stop() }
+    }
+
+    func stop() {
+        queue.async { [weak self] in
+            guard let self, self.isListening, !self.isStopping else { return }
+            self.isStopping = true
+            DispatchQueue.main.async { self.overlay.showTranscribing() }
+            self.audioEngine?.stop()
+            self.audioEngine?.inputNode.removeTap(onBus: 0)
+            self.recognitionRequest?.endAudio()
+            // The recognizer usually delivers a final result first; don't wait on it forever.
+            self.queue.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+                guard let self, self.isStopping else { return }
+                self.finalizeSession(cancelled: false)
+            }
+        }
+    }
+
+    func toggleHandsFree() {
+        if active { stop() } else { start(handsFree: true) }
+    }
+
+    func cancel() {
+        queue.async { [weak self] in
+            self?.finalizeSession(cancelled: true)
+        }
+    }
+
+    private func finalizeSession(cancelled: Bool) {
+        let wasActive = isListening || isStopping
+        let raw = latestRawText
+        let elapsed = max(0.1, Date().timeIntervalSince(startTime ?? Date()))
+        cleanupSession()
+        guard wasActive else { return }
+        DispatchQueue.main.async { self.onActiveChange?(false) }
+
+        guard !cancelled else {
+            DispatchQueue.main.async { self.overlay.hideNow() }
+            return
+        }
+
+        let processed = TranscriptProcessor.process(raw, cleanup: settings.cleanup, voiceCommands: settings.voiceCommands,
+                                                    replacements: settings.replacements)
+        guard !processed.text.isEmpty else {
+            DispatchQueue.main.async { self.overlay.hideNow() }
+            return
+        }
+
+        let app = Paste.frontmostAppName()
+        let pasted: Bool
+        if settings.autoPaste {
+            pasted = Paste.paste(processed.text, pressReturn: processed.sendReturn)
+        } else {
+            Paste.copy(processed.text)
+            pasted = false
+        }
+
+        let record = DictationRecord(text: processed.text, rawText: raw, duration: (elapsed * 10).rounded() / 10, app: app)
+        let words = processed.wordCount
+        let sounds = settings.soundCues
+        DispatchQueue.main.async {
+            if sounds { Sound.play(.done) }
+            if pasted {
+                self.overlay.showPasted(text: processed.text, words: words, app: app, sendReturn: processed.sendReturn)
+            } else {
+                self.overlay.showCopied(text: processed.text, words: words)
+            }
+            self.onFinished?(record)
+        }
+    }
+
+    private func fail(_ message: String) {
+        let sounds = settings.soundCues
+        DispatchQueue.main.async {
+            if sounds { Sound.play(.error) }
+            self.overlay.showError(message)
+            self.onActiveChange?(false)
+        }
+    }
+
+    private func cleanupSession() {
+        isListening = false
+        isStopping = false
+        if let engine = audioEngine {
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+        }
+        audioEngine = nil
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+    }
+}
+
+/// Short system sounds for start, finish and errors.
+enum Sound {
+    case start, done, error
+
+    @MainActor static func play(_ sound: Sound) {
+        let (name, volume): (String, Float) = switch sound {
+        case .start: ("Tink", 0.35)
+        case .done: ("Pop", 0.3)
+        case .error: ("Basso", 0.3)
+        }
+        guard let sound = NSSound(named: NSSound.Name(name))?.copy() as? NSSound else { return }
+        sound.volume = volume
+        sound.play()
+    }
+}
